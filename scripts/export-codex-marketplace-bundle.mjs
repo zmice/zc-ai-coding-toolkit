@@ -88,14 +88,14 @@ codex plugin marketplace upgrade zc-toolkit
 
 安装插件后，优先从这些入口开始：
 
-- \`$start\`
-- \`$product-analysis\`
-- \`$sdd-tdd\`
-- \`$debug\`
-- \`$quality-review\`
-- \`$context-init\`
+- \`$zc-toolkit:start\`
+- \`$zc-toolkit:product-analysis\`
+- \`$zc-toolkit:sdd-tdd\`
+- \`$zc-toolkit:debug\`
+- \`$zc-toolkit:quality-review\`
+- \`$zc-toolkit:context-init\`
 
-也可以在 Codex 中使用 \`@\` 显式选择 \`zc-toolkit\` 或其中的 skill。
+从当前会话的技能列表选中对应入口，可以核对实际加载的插件。
 
 ## 目录说明
 

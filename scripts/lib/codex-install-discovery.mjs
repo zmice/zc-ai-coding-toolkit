@@ -42,6 +42,7 @@ export function auditInstalledDiscovery(installed, records, required = []) {
   if (!Array.isArray(records)) throw new Error('skills/list records must be an array');
   const expected = [...installed.paths.keys()].sort();
   const discovered = [];
+  const matchedSkills = [];
   const pathIssues = [];
   for (const record of records) {
     if (record?.enabled !== true || typeof record.name !== 'string' || typeof record.path !== 'string') continue;
@@ -65,6 +66,7 @@ export function auditInstalledDiscovery(installed, records, required = []) {
       continue;
     }
     discovered.push(name);
+    matchedSkills.push({ name, hostName: record.name, path: canonical, enabled: true });
   }
   const revision = installed.root;
   const audit = auditDistribution({ schemaVersion: 1, consumer: { name: 'codex-app-server', version: 'local' },
@@ -74,5 +76,5 @@ export function auditInstalledDiscovery(installed, records, required = []) {
   const missingRequired = required.filter(name => !discovered.includes(name));
   return { scope: 'installed-file-inventory-vs-host-discovery',
     status: audit.status === 'pass' && !pathIssues.length && !missingRequired.length ? 'pass' : 'mismatch',
-    expectedCount: expected.length, discoveredCount: discovered.length, audit, pathIssues, missingRequired };
+    expectedCount: expected.length, discoveredCount: discovered.length, audit, pathIssues, missingRequired, matchedSkills };
 }

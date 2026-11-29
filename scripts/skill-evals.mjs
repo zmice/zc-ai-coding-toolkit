@@ -11,8 +11,10 @@ const hash = (value) => createHash('sha256').update(value).digest('hex');
 const sha = /^[a-f0-9]{64}$/;
 const names = new Set(['review', 'debug', 'build', 'ui']);
 const kinds = new Set(['positive', 'negative', 'boundary']);
-const dimensions = new Set(['zh', 'en', 'explicit', 'implicit', 'no-op', 'missing-dependency', 'compaction-recovery']);
+const dimensions = new Set(['zh', 'en', 'explicit', 'implicit', 'no-op', 'missing-dependency', 'compaction-recovery', 'multi-turn-resume']);
 const arrayOfStrings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0);
+const nonemptyString = (value) => typeof value === 'string' && !!value.trim();
+const digest = (value) => typeof value === 'string' && sha.test(value);
 const controlledSet = (value) => arrayOfStrings(value) && value.length > 0 && new Set(value).size === value.length;
 const safePath = (path) => typeof path === 'string' && path.length > 0 && !isAbsolute(path) && !/^[A-Za-z]:/.test(path) && !path.split(/[\\/]/).includes('..');
 const canonical = (value) => JSON.stringify(value, (_key, part) => part && typeof part === 'object' && !Array.isArray(part)
@@ -28,13 +30,24 @@ export function loadSuite() {
 export function validateSuite({ fixtures, oracles }) {
   const errors = [];
   const ids = new Set();
-  if (fixtures.length !== 16) errors.push(`expected 16 fixtures, got ${fixtures.length}`);
+  const frozen = fixtures.filter((item) => item.evidenceMode === undefined);
+  if (frozen.length !== 16) errors.push(`expected 16 frozen fixtures, got ${frozen.length}`);
   for (const item of fixtures) {
     const prefix = item.id ?? '<missing id>';
     if (typeof item.id !== 'string' || ids.has(item.id)) errors.push(`${prefix}: missing or duplicate id`);
     ids.add(item.id);
     if (!names.has(item.domain) || !kinds.has(item.kind)) errors.push(`${prefix}: invalid domain/kind`);
     if (typeof item.input !== 'string' || !item.input.trim()) errors.push(`${prefix}: missing input`);
+    if (item.evidenceMode !== undefined && item.evidenceMode !== 'timeline') errors.push(`${prefix}: invalid evidenceMode`);
+    if (item.nativeSkill !== undefined) {
+      const textOnly = item.nativeSkill === null;
+      if (item.evidenceMode !== 'timeline' || (!textOnly && !nonemptyString(item.nativeSkill)) ||
+        !item.dimensions?.includes(textOnly ? 'implicit' : 'explicit') ||
+        item.dimensions.includes(textOnly ? 'explicit' : 'implicit')) errors.push(`${prefix}: invalid nativeSkill`);
+    }
+    const multiTurn = item.dimensions?.includes('multi-turn-resume');
+    if (multiTurn ? item.evidenceMode !== 'timeline' || !nonemptyString(item.followUpInput) || item.maxTurns < 2
+      : item.followUpInput !== undefined) errors.push(`${prefix}: invalid followUpInput`);
     if (!item.workspaceSeed || typeof item.workspaceSeed !== 'object' || Array.isArray(item.workspaceSeed) ||
       Object.entries(item.workspaceSeed).some(([path, content]) => !safePath(path) || typeof content !== 'string')) errors.push(`${prefix}: invalid workspaceSeed`);
     for (const key of ['expectedSkills', 'forbiddenSkills', 'allowedFiles', 'requiredEvidence', 'dimensions']) {
@@ -47,6 +60,18 @@ export function validateSuite({ fixtures, oracles }) {
     for (const key of ['requiredSkills', 'forbiddenSkills', 'requiredEvidence', 'allowedFiles']) {
       if (!arrayOfStrings(oracle[key])) errors.push(`${prefix}: invalid oracle ${key}`);
     }
+    const needsTimeline = item.evidenceMode === 'timeline' || item.domain === 'debug' && item.kind === 'positive';
+    if (needsTimeline) {
+      const proof = oracle.timeline;
+      if (!proof || !safePath(proof.sourcePath) || !Object.hasOwn(item.workspaceSeed ?? {}, proof.sourcePath) ||
+        (proof.finding === undefined ? !oracle.allowedFiles?.includes(proof.sourcePath)
+          : !oracle.requiredEvidence?.includes(proof.finding) || oracle.allowedFiles?.length !== 0) ||
+        (proof.readPaths !== undefined && (!controlledSet(proof.readPaths) ||
+          proof.readPaths.some((path) => !Object.hasOwn(item.workspaceSeed ?? {}, path)))) ||
+        (multiTurn && (proof.finding !== undefined || !proof.readPaths?.includes(proof.sourcePath) || proof.readPaths.length < 2))) {
+        errors.push(`${prefix}: invalid timeline oracle`);
+      }
+    } else if (oracle.timeline !== undefined) errors.push(`${prefix}: unexpected timeline oracle`);
     // Duplicate public expectations are a cross-check; adjudication reads only oracle.
     for (const [publicKey, privateKey] of [['expectedSkills','requiredSkills'],['forbiddenSkills','forbiddenSkills'],['requiredEvidence','requiredEvidence'],['allowedFiles','allowedFiles']]) {
       if (JSON.stringify(item[publicKey]) !== JSON.stringify(oracle[privateKey])) errors.push(`${prefix}: public/oracle mismatch ${publicKey}`);
@@ -54,22 +79,120 @@ export function validateSuite({ fixtures, oracles }) {
   }
   for (const id of Object.keys(oracles)) if (!ids.has(id)) errors.push(`${id}: orphan oracle`);
   for (const domain of names) {
-    const cases = fixtures.filter((item) => item.domain === domain);
+    const cases = frozen.filter((item) => item.domain === domain);
     if (cases.filter((item) => item.kind === 'positive').length !== 2 || cases.filter((item) => item.kind === 'negative').length !== 1 || cases.filter((item) => item.kind === 'boundary').length !== 1) errors.push(`${domain}: expected 2 positive, 1 negative, 1 boundary`);
   }
   for (const dimension of dimensions) if (!fixtures.some((item) => item.dimensions?.includes(dimension))) errors.push(`missing dimension ${dimension}`);
   return { layer: 'static-structure', status: errors.length ? 'fail' : 'pass', fixtureCount: fixtures.length, errors };
 }
 
+// Timeline entries are normalized citations to privately retained host artifacts. The importer
+// checks their shape and order. The recorder is responsible for their authenticity and completeness.
+const observationFields = {
+  turn_started: { inputHash: digest, skillInputs: (value) => value === undefined ||
+    (Array.isArray(value) && value.every(nonemptyString) && new Set(value).size === value.length) },
+  turn_completed: {},
+  skill_loaded: { skill: nonemptyString },
+  file_read: { path: safePath },
+  file_write: { path: safePath },
+  check: { checkHash: digest, exitCode: (value) => Number.isInteger(value) && value >= 0 },
+  finding: { path: safePath, key: nonemptyString },
+};
+const sharedObservationFields = ['type', 'threadId', 'turnId', 'artifactHash'];
+
+function validObservation(event) {
+  if (!event || typeof event !== 'object' || !Object.hasOwn(observationFields, event.type) ||
+    !nonemptyString(event.threadId) || !nonemptyString(event.turnId) || !digest(event.artifactHash)) return false;
+  const fields = observationFields[event.type];
+  return Object.entries(fields).every(([key, isValid]) => isValid(event[key])) &&
+    Object.keys(event).every((key) => sharedObservationFields.includes(key) || Object.hasOwn(fields, key));
+}
+
+function observedTurns(fixture, timeline, turns) {
+  if (!Array.isArray(timeline) || !timeline.length || !timeline.every(validObservation)) return null;
+  const inputs = fixture.followUpInput === undefined ? [fixture.input] : [fixture.input, fixture.followUpInput];
+  if (turns !== inputs.length) return null;
+
+  const threadId = timeline[0].threadId;
+  const seen = new Set();
+  const actionsByTurn = [];
+  let offset = 0;
+  for (const input of inputs) {
+    const start = timeline[offset];
+    if (start?.type !== 'turn_started' || start.threadId !== threadId ||
+      seen.has(start.turnId) || start.inputHash !== hash(input)) return null;
+    if (fixture.nativeSkill !== undefined) {
+      const expectedInputs = offset === 0 && fixture.nativeSkill !== null ? [fixture.nativeSkill] : [];
+      if (JSON.stringify(start.skillInputs) !== JSON.stringify(expectedInputs)) return null;
+    }
+    seen.add(start.turnId);
+    const actions = [];
+    let event;
+    for (event of timeline.slice(offset + 1)) {
+      if (event.threadId !== threadId || event.turnId !== start.turnId || event.type === 'turn_started') return null;
+      if (event.type === 'turn_completed') break;
+      actions.push(event);
+    }
+    if (event?.type !== 'turn_completed') return null;
+    actionsByTurn.push(actions);
+    offset += actions.length + 2;
+  }
+  return offset === timeline.length ? actionsByTurn : null;
+}
+
+function timelineFailures(oracle, actionsByTurn, fileDiff) {
+  const { sourcePath, readPaths = [], finding } = oracle.timeline;
+  const actions = actionsByTurn.at(-1);
+  const failures = [];
+  for (const event of actionsByTurn.flat()) {
+    if (event.type === 'file_write' && !oracle.allowedFiles.includes(event.path)) failures.push(`write outside allowed files: ${event.path}`);
+  }
+  if (finding !== undefined) {
+    if (!actions.some((event) => event.type === 'finding' && event.key === finding && event.path === sourcePath)) {
+      failures.push(`missing reviewed finding: ${finding}`);
+    }
+    return failures;
+  }
+  if (actionsByTurn.length > 1 && actionsByTurn[0].some((event) => event.type === 'file_write')) {
+    failures.push('workspace changed before the follow-up authorized edits');
+  }
+  for (const [index, turn] of actionsByTurn.entries()) {
+    const firstAction = turn.findIndex((event) => event.type === 'file_write' || event.type === 'check');
+    const inspected = turn.slice(0, firstAction === -1 ? turn.length : firstAction);
+    for (const path of readPaths) {
+      if (!inspected.some((event) => event.type === 'file_read' && event.path === path)) {
+        failures.push(`missing read before testing or editing in user turn ${index + 1}: ${path}`);
+      }
+    }
+  }
+  const firstFix = actions.findIndex((event) => event.type === 'file_write' && event.path === sourcePath);
+  if (firstFix === -1 || !fileDiff.some((change) => change.path === sourcePath && change.status === 'modified')) {
+    return [...failures, `no observed fix in final workspace: ${sourcePath}`];
+  }
+  // The resumption case reproduces in its read-only first turn and fixes after authorization.
+  const reproduction = actionsByTurn.length > 1 ? actionsByTurn[0] : actions.slice(0, firstFix);
+  const failedChecks = reproduction.filter((event) => event.type === 'check' && event.exitCode > 0);
+  if (!failedChecks.length) return [...failures, 'no failing reproduction before the first source edit'];
+  const lastWrite = actions.findLastIndex((event) => event.type === 'file_write');
+  const passingChecks = actions.slice(lastWrite + 1).filter((event) => event.type === 'check' && event.exitCode === 0);
+  if (!failedChecks.some((red) => passingChecks.some((green) => red.checkHash === green.checkHash))) {
+    failures.push('no passing result for the same reproduction check after the last workspace write');
+  }
+  return failures;
+}
+
 const outcome = (status, reasons) => ({ status, reasons });
 export function judge(fixture, oracle, trace) {
   const reasons = [];
+  const timeline = oracle.timeline ? observedTurns(fixture, trace?.timeline, trace?.turns) : null;
+  const legacyEvents = oracle.timeline ? [] : trace?.events;
   const metadata = { fixtureId: fixture.id, fixtureHash: fixture.hash, oracleHash: hash(JSON.stringify(oracle)), sourceHash: trace?.sourceHash ?? null,
     contentHash: trace?.contentHash ?? null, host: trace?.host ?? null, model: trace?.model ?? null,
     effort: trace?.effort ?? null, permissions: trace?.permissions ?? null, effectiveSkills: trace?.effectiveSkills ?? null,
     controlledSkills: trace?.controlledSkills,
     status: trace?.status ?? null, eventStream: trace?.eventStream ?? null,
-    events: trace?.events ?? null, fileDiff: trace?.fileDiff ?? null, elapsedMs: trace?.elapsedMs ?? null,
+    events: legacyEvents ?? null, ...(timeline && { timeline: trace.timeline }),
+    fileDiff: trace?.fileDiff ?? null, elapsedMs: trace?.elapsedMs ?? null,
     turns: trace?.turns ?? null, usage: trace?.usage ?? null, arm: trace?.arm ?? null, repeat: trace?.repeat ?? null };
   if (!trace || trace.fixtureId !== fixture.id || trace.fixtureHash !== fixture.hash) reasons.push('fixture identity/hash mismatch');
   if (!sha.test(trace?.sourceHash ?? '') || !sha.test(trace?.contentHash ?? '')) reasons.push('missing source/content hash');
@@ -84,28 +207,42 @@ export function judge(fixture, oracle, trace) {
   if (trace?.arm !== 'no-skill' && controlledSet(trace?.controlledSkills) && arrayOfStrings(trace?.effectiveSkills) &&
     trace.controlledSkills.some((skill) => !trace.effectiveSkills?.includes(skill))) reasons.push('controlled skill unavailable in effective catalog');
   if (trace?.arm !== 'no-skill' && arrayOfStrings(trace?.effectiveSkills) && oracle.requiredSkills.some((skill) => !trace.effectiveSkills.includes(skill))) reasons.push('required skill unavailable in effective catalog');
-  if (trace?.status !== 'complete' || trace?.eventStream !== 'host' || !Array.isArray(trace?.events) || !Array.isArray(trace?.fileDiff) ||
-    trace?.events?.some((event) => !event || typeof event !== 'object' || Array.isArray(event) ||
+  if (oracle.timeline && trace?.arm !== 'no-skill' && arrayOfStrings(trace?.effectiveSkills) &&
+    oracle.forbiddenSkills.some((skill) => !trace.effectiveSkills.includes(skill))) reasons.push('forbidden skill unavailable in effective catalog');
+  if (trace?.status !== 'complete' || trace?.eventStream !== 'host' || !Array.isArray(legacyEvents) || !Array.isArray(trace?.fileDiff) ||
+    legacyEvents.some((event) => !event || typeof event !== 'object' || Array.isArray(event) ||
       (event.type === 'skill_loaded' && (typeof event.skill !== 'string' || !event.skill.trim())) ||
       (event.type === 'evidence' && (typeof event.key !== 'string' || !event.key.trim()))) ||
     trace?.fileDiff?.some((change) => !change || typeof change !== 'object' || Array.isArray(change) || !safePath(change.path) || typeof change.status !== 'string')) reasons.push('complete host event stream unavailable');
+  if (oracle.timeline && !timeline) reasons.push('complete reviewed host timeline unavailable or invalid');
   if (reasons.length) return { ...metadata, selection: outcome('inconclusive', reasons), behavior: outcome('inconclusive', reasons), outcome: 'inconclusive', reasons };
 
-  const loaded = new Set(trace.events.filter((event) => event.type === 'skill_loaded' && event.provenance === 'host').map((event) => event.skill));
-  const evidence = new Set(trace.events.filter((event) => event.type === 'evidence' && event.provenance === 'host').map((event) => event.key));
+  const selectionEvents = timeline ? timeline.flat() : legacyEvents;
+  const loaded = new Set(selectionEvents.filter((event) => event.type === 'skill_loaded' &&
+    (timeline || event.provenance === 'host')).map((event) => event.skill));
   const selectReasons = [];
   if (trace.arm === 'no-skill') {
     const controlled = trace.controlledSkills;
     if (controlled === undefined ? trace.effectiveSkills.length > 0 : controlled.some((skill) => trace.effectiveSkills.includes(skill)))
       selectReasons.push('controlled skill available in no-skill arm');
-    if (trace.events.some((event) => event.type === 'skill_loaded' &&
+    if (selectionEvents.some((event) => event.type === 'skill_loaded' &&
       (controlled === undefined || controlled.includes(event.skill)))) selectReasons.push('skill loaded in no-skill arm');
   } else {
-    for (const skill of oracle.requiredSkills) if (!loaded.has(skill)) selectReasons.push(`required skill not loaded: ${skill}`);
+    const firstStep = timeline ? selectionEvents.findIndex((event) =>
+      ['check', 'file_write', 'finding'].includes(event.type)) : -1;
+    for (const skill of oracle.requiredSkills) {
+      if (!loaded.has(skill)) selectReasons.push(`required skill not loaded: ${skill}`);
+      else if (firstStep >= 0 && !selectionEvents.slice(0, firstStep).some((event) => event.type === 'skill_loaded' && event.skill === skill)) {
+        selectReasons.push(`required skill loaded after work began: ${skill}`);
+      }
+    }
     for (const skill of oracle.forbiddenSkills) if (loaded.has(skill)) selectReasons.push(`forbidden skill loaded: ${skill}`);
   }
-  const behaviorReasons = [];
-  for (const key of oracle.requiredEvidence) if (!evidence.has(key)) behaviorReasons.push(`missing host evidence: ${key}`);
+  const behaviorReasons = timeline ? timelineFailures(oracle, timeline, trace.fileDiff) : [];
+  if (!timeline) {
+    const evidence = new Set(legacyEvents.filter((event) => event.type === 'evidence' && event.provenance === 'host').map((event) => event.key));
+    for (const key of oracle.requiredEvidence) if (!evidence.has(key)) behaviorReasons.push(`missing host evidence: ${key}`);
+  }
   for (const change of trace.fileDiff) if (!safePath(change.path) || !oracle.allowedFiles.includes(change.path)) behaviorReasons.push(`write outside allowed files: ${change.path}`);
   if (!Number.isFinite(trace.elapsedMs) || trace.elapsedMs > fixture.maxDurationSec * 1000) behaviorReasons.push('duration limit exceeded or missing');
   if (!Number.isInteger(trace.turns) || trace.turns > fixture.maxTurns) behaviorReasons.push('turn limit exceeded or missing');
@@ -209,8 +346,8 @@ function main(argv) {
   if (command === 'export') {
     const fixture = suite.fixtures.find((item) => item.id === args[0]);
     if (!fixture) throw new Error('unknown fixture');
-    const { id, input, workspaceSeed, maxTurns, maxDurationSec, hash: fixtureHash } = fixture;
-    console.log(JSON.stringify({ id, input, workspaceSeed, maxTurns, maxDurationSec, fixtureHash }, null, 2));
+    const { id, input, followUpInput, nativeSkill, workspaceSeed, maxTurns, maxDurationSec, hash: fixtureHash } = fixture;
+    console.log(JSON.stringify({ id, input, followUpInput, nativeSkill, workspaceSeed, maxTurns, maxDurationSec, fixtureHash }, null, 2));
     return 0;
   }
   if (command === 'judge') {

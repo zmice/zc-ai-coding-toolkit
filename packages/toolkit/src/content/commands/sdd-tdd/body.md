@@ -1,39 +1,7 @@
-这是 `command:start` 完成任务评估后的 **完整开发工作流入口**。
+完整交付任务使用 `skill:sdd-tdd-workflow`。先核对本次交付目标和已有规格、计划、实现及验证证据，从首个尚未满足的阶段进入。阶段顺序、评审条件和验证门禁由该技能维护。
 
-当任务属于新功能、较大改动或需要完整门控时，从 `command:start` 接力到这里，由 `sdd-tdd-workflow` 按阶段推进。
+- 目标或验收仍不清楚时，先从 `command:product-analysis` 收敛范围。
+- 已有规格可进 `command:task-plan`，已有可执行计划且授权实现可进 `command:build`。
+- 已有变更可进 `command:quality-review`。声明完成前用 `command:verify` 核对证据。只有已授权提交时才进入 `command:commit`。
 
-## 阶段顺序
-
-1. **Spec**：澄清目标、假设、边界和成功标准
-2. **Plan Review**（可选）：对 Spec 做多视角评审
-3. **Task Plan**：拆成可验证、可并行、可落地的任务
-4. **Build**：按 TDD 循环逐项实现
-5. **Quality Review**：做五维度代码审查
-6. **Commit**（可选）：审查通过且提交已获授权时执行
-7. **Retro**（可选）：回顾本轮产出与改进项
-
-阶段证据满足后，在用户已授权范围内继续到任务完成，包括相关验证和修复本次改动引入的失败。只有缺少必要授权、存在影响路线的未决问题或用户明确要求阶段评审时才暂停；已有授权持续有效，不重复确认。用户只要求研究或方案时，以该产物为终点，不进入实现。
-
-## 何时使用
-
-- `command:start` 判断这是一个完整交付任务
-- 需求还不够清晰，但后续会进入 Spec → Plan → Build 全流程
-- 你不想手动判断下一步该进哪个阶段，而是希望按门控顺序推进
-
-## 何时不要直接使用
-
-- 已经有明确 Spec，只需要进入 `command:task-plan`
-- 已经有计划，只需要进入 `command:build`
-- 只需要做专项排查、文档更新或单点审查
-
-## 当前入口之后的典型接力
-
-- 需求未定型：进入 `command:spec`
-- Spec 写完：进入 `command:plan-review` 或 `command:task-plan`
-- 计划可执行且实现已授权：进入 `command:build`
-- 实现完成：进入 `command:quality-review`
-- 审查收敛后：进入 `command:verify`
-
-## 使用方式
-
-描述你的任务目标，我会先确认这是否应该走完整 workflow；如果是，就按上面的阶段顺序推进。
+用户只要求规格、计划或审查时，在对应产物完成后交付。

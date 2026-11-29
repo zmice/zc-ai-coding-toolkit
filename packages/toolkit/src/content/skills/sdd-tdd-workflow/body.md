@@ -14,7 +14,7 @@
 ## 快速路径
 
 1. 判断任务是否需要完整交付；简单修复、文档或调查任务不要套完整流程。
-2. 若需求模糊，先进入 `brainstorming-and-design` 或 `spec-driven-development`。
+2. 目标、范围或验收未定时先用 `command:product-analysis`。方向已定且需要正式规格时用 `spec-driven-development`；有会改变方案的具体取舍时先用 `brainstorming-and-design`。
 3. 若规格清楚，进入 `planning-and-task-breakdown`。
 4. 计划可执行且实现已获授权时，进入 `incremental-implementation`；可测试的行为变更配合 `test-driven-development`。
 5. 实现完成后，进入 `code-review-and-quality`。
@@ -32,7 +32,7 @@
 | Plan | `planning-and-task-breakdown` | 任务有依赖、文件边界和验证方式 |
 | Plan Review（可选） | `multi-perspective-review` | `GO / REVISE / NO-GO` 结论明确 |
 | Build | `incremental-implementation`，行为变更配合 `test-driven-development` | 切片完成并通过与行为、风险及项目门禁相称的验证；纯文档等非行为切片使用相关 diff、lint 或内容检查 |
-| Review | `code-review-and-quality` | Critical/Important 已处理或有明确延后理由 |
+| Review | `code-review-and-quality` | 按本次审查范围和该技能的放行条件处置问题，记录尚待解决的风险 |
 | Verify | `verification-before-completion` | 新鲜验证命令通过，输出已读 |
 | Commit（可选） | `git-workflow-and-versioning` | 提交在用户授权范围内，内容与消息可审阅 |
 | Retro（可选） | `sprint-retrospective` | 偏差、复盘和行动项已记录 |

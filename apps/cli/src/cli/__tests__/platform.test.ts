@@ -2383,6 +2383,45 @@ describe("platform CLI", () => {
     logSpy.mockRestore();
   });
 
+  it("reports the actual marketplace origin and redirects a legacy global entry only on explicit repair", async () => {
+    const home = mkdtempSync(join(tmpdir(), "zc-entry-command-"));
+    const entry = join(home, "AGENTS.md");
+    const template = readFileSync(new URL("../../utils/__tests__/fixtures/codex-global-entry-v050.md", import.meta.url), "utf8");
+    const source = { source: "local", path: join(home, "marketplace", "plugins", "zc-toolkit") };
+    const marketplaceSource = { sourceType: "git", source: "sample/repository" };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const mockList = () => mockCodexSpawnResults([
+      { code: 0, stdout: "codex-cli" }, { code: 0, stdout: "Usage: codex plugin list" },
+      { code: 0, stdout: JSON.stringify({ installed: [{
+        pluginId: "zc-toolkit@zc-toolkit", marketplaceName: "zc-toolkit", version: "0.13.1", source, enabled: true,
+      }], available: [] }) },
+      { code: 0, stdout: JSON.stringify({ marketplaces: [{ name: "zc-toolkit", marketplaceSource }] }) },
+    ]);
+    const parsed = () => JSON.parse(log.mock.calls.at(-1)?.[0] ?? "{}");
+    try {
+      vi.stubEnv("CODEX_HOME", home);
+      writeFileSync(entry, template);
+      for (const withAgents of [false, true]) {
+        mockList();
+        await runPlatformPlugin("codex", { status: true, withAgents, json: true });
+        expect(parsed().globalEntry).toMatchObject({ path: entry, state: "legacy", drift: true });
+        if (withAgents) expect(parsed().overallStatus).toBe("partial");
+        else expect(parsed().activePlugin).toMatchObject({ path: source.path, version: "0.13.1", source, marketplaceSource });
+      }
+      mockList();
+      await runPlatformPlugin("codex", { repairEntry: true, plan: true, json: true });
+      expect(parsed()).toMatchObject({ mode: "plan", changed: false, blocked: false });
+      expect(readFileSync(entry, "utf8")).toBe(template);
+      mockList();
+      await runPlatformPlugin("codex", { repairEntry: true, json: true });
+      expect(parsed()).toMatchObject({ changed: true, globalEntry: { state: "host-discovery", drift: false } });
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("uninstalls only receipt-owned companion agents alongside the official plugin", async () => {
     const codexRoot = mkdtempSync(join(tmpdir(), "zc-codex-uninstall-"));
     const ownedPath = join(codexRoot, "agents/zc-code-reviewer.toml");

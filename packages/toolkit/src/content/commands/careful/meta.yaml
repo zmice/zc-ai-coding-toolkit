@@ -1,7 +1,7 @@
 kind: command
 name: careful
 title: 预警
-description: 激活 Careful 模式，AI 在执行任何危险命令前显示风险警告并要求确认。
+description: 启用 Careful 模式，在执行高风险操作前说明影响，并核对用户授权。
 tier: recommended
 audience: default
 stability: stable

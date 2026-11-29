@@ -1,7 +1,7 @@
 kind: command
 name: doc
 title: 文档
-description: 生成项目文档或架构决策记录（ADR），确保知识可传递。
+description: 编写或更新项目说明、接口文档、故障交接或架构决策记录（ADR）。仅要求整理已有证据时，交付文档并标明待核实事项。
 tier: recommended
 audience: default
 stability: stable

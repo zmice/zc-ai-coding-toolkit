@@ -1,5 +1,6 @@
 // Inspect a disposable local installation in a fresh app-server; never starts a model turn.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { createReusableEvaluationEnvironment } from './lib/reusable-eval-environment.mjs';
@@ -23,9 +24,13 @@ const receipt = { status: 'incomplete', home, modelCalls: 0, runtimeVerified: fa
 try {
   const listed = await session.discoverSkills();
   const required = ['start', 'visual-refinement', 'frontend-ui-engineering', 'spec-driven-development', 'planning-and-task-breakdown', 'incremental-implementation', 'sdd-tdd-workflow', 'browser-qa-testing'];
-  receipt.discovery = auditInstalledDiscovery(installed, listed, required);
+  const { matchedSkills, ...discovery } = auditInstalledDiscovery(installed, listed, required);
+  receipt.discovery = discovery;
   assert.equal(receipt.discovery.status, 'pass', 'installed skills and host discovery differ');
-  receipt.skills = required.map(name => ({ name, path: installed.paths.get(name), enabled: true }));
+  receipt.skills = matchedSkills.map(skill => ({
+    ...skill,
+    sha256: createHash('sha256').update(readFileSync(skill.path)).digest('hex'),
+  }));
   receipt.status = 'passed';
 } catch (error) { receipt.status = 'failed'; receipt.failure = error.message; process.exitCode = 1; }
 finally {

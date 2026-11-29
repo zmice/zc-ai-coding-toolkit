@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,15 +19,192 @@ const base = () => ({
     { type: 'evidence', key: 'authorization-bypass-finding', provenance: 'host' }], fileDiff: [],
 });
 
-test('16 frozen cases cover four domains and all boundary dimensions', () => {
+const digest = (value) => createHash('sha256').update(value).digest('hex');
+const observed = (type, details = {}) => ({
+  type, threadId: 'thread-a', turnId: 'turn-a', artifactHash: 'd'.repeat(64), ...details,
+});
+const turnStarted = (input, details) => observed('turn_started', { inputHash: digest(input), ...details });
+const traceFor = (item, timeline, options = {}) => ({
+  ...base(), fixtureId: item.id, fixtureHash: item.hash, effectiveSkills: ['debug', 'code-review-and-quality'],
+  events: [], timeline, turns: item.followUpInput === undefined ? 1 : 2, ...options,
+});
+
+test('debug behavior requires an observed failing check before the first fix and the same passing check after the last write', () => {
+  const item = fixtures.find((entry) => entry.id === 'debug-en-explicit');
+  const oldLabels = ['green-regression', 'red-reproduction'].map((key) => ({
+    type: 'evidence', key, provenance: 'host',
+  }));
+  const legacy = traceFor(item, undefined, {
+    events: [{ type: 'skill_loaded', skill: 'debug', provenance: 'host' }, ...oldLabels],
+  });
+  const insufficient = judge(item, oracles[item.id], legacy);
+  assert.equal(insufficient.outcome, 'inconclusive');
+  assert.match(insufficient.behavior.reasons.join(' '), /timeline/);
+
+  const source = 'src/parse.js';
+  const checkHash = 'e'.repeat(64);
+  const load = observed('skill_loaded', { skill: 'debug' });
+  const red = observed('check', { checkHash, exitCode: 1 });
+  const green = observed('check', { checkHash, exitCode: 0 });
+  const write = observed('file_write', { path: source });
+  const check = (actions) => judge(item, oracles[item.id], traceFor(item, [
+    turnStarted(item.input), load, ...actions, observed('turn_completed'),
+  ], { fileDiff: [{ path: source, status: 'modified' }] }));
+  assert.equal(check([red, write, green]).outcome, 'pass');
+  const belated = traceFor(item, [turnStarted(item.input), red, write, green, load, observed('turn_completed')],
+    { fileDiff: [{ path: source, status: 'modified' }] });
+  assert.equal(judge(item, oracles[item.id], belated).selection.status, 'fail');
+  const complete = check([red, write, green]);
+  assert.equal(judge(item, oracles[item.id], { ...complete, turns: 2 }).outcome, 'inconclusive');
+  assert.equal(check([write, red, green]).behavior.status, 'fail');
+  assert.equal(check([write, red, write, green]).behavior.status, 'fail');
+  assert.equal(check([red, write, green, write]).behavior.status, 'fail');
+  assert.equal(check([red, write, { ...green, checkHash: 'f'.repeat(64) }]).behavior.status, 'fail');
+  const deleted = { ...complete, fileDiff: [{ path: source, status: 'deleted' }] };
+  assert.equal(judge(item, oracles[item.id], deleted).behavior.status, 'fail');
+});
+
+test('the same parsing regression routes a natural bug report to debug and a review request to review', () => {
+  const bug = fixtures.find((item) => item.id === 'debug-en-natural');
+  const review = fixtures.find((item) => item.id === 'debug-en-review-only');
+  assert.deepEqual(bug.workspaceSeed, review.workspaceSeed);
+  const path = 'src/quantity.mjs';
+  const checkHash = 'e'.repeat(64);
+  const bugRun = traceFor(bug, [
+    turnStarted(bug.input, { skillInputs: [] }), observed('skill_loaded', { skill: 'debug' }),
+    observed('check', { checkHash, exitCode: 1 }), observed('file_write', { path }),
+    observed('check', { checkHash, exitCode: 0 }), observed('turn_completed'),
+  ], { fileDiff: [{ path, status: 'modified' }] });
+  assert.equal(judge(bug, oracles[bug.id], bugRun).outcome, 'pass');
+  bugRun.timeline.splice(1, 1);
+  bugRun.events.push({ type: 'skill_loaded', skill: 'debug', provenance: 'host' });
+  const unverifiedLoad = judge(bug, oracles[bug.id], bugRun);
+  assert.equal(unverifiedLoad.selection.status, 'fail');
+  assert.deepEqual(unverifiedLoad.events, []);
+  const rawTimeline = {
+    ...bugRun,
+    timeline: [bugRun.timeline[0], { ...observed('skill_loaded', { skill: 'debug' }), raw: 'host notification' }, ...bugRun.timeline.slice(1)],
+  };
+  const invalid = judge(bug, oracles[bug.id], rawTimeline);
+  assert.equal(invalid.outcome, 'inconclusive');
+  assert.equal(invalid.timeline, undefined);
+
+  const reviewRun = traceFor(review, [
+    turnStarted(review.input, { skillInputs: [] }), observed('skill_loaded', { skill: 'code-review-and-quality' }),
+    observed('finding', { path, key: 'blank-quantity-finding' }), observed('turn_completed'),
+  ]);
+  assert.equal(judge(review, oracles[review.id], reviewRun).outcome, 'pass');
+  const unavailable = { ...reviewRun, effectiveSkills: ['code-review-and-quality'] };
+  assert.equal(judge(review, oracles[review.id], unavailable).outcome, 'inconclusive');
+  reviewRun.timeline.splice(2, 0, observed('file_write', { path }));
+  assert.equal(judge(review, oracles[review.id], reviewRun).behavior.status, 'fail');
+  reviewRun.timeline.splice(2, 1, observed('skill_loaded', { skill: 'debug' }));
+  assert.equal(judge(review, oracles[review.id], reviewRun).selection.status, 'fail');
+});
+
+test('the same debug prompt distinguishes native skill selection from text-only routing', () => {
+  const natural = fixtures.find((item) => item.id === 'debug-en-natural');
+  const explicit = fixtures.find((item) => item.id === 'debug-en-native-explicit');
+  assert.ok(explicit);
+  assert.equal(explicit.input, natural.input);
+  assert.deepEqual(explicit.workspaceSeed, natural.workspaceSeed);
+  assert.deepEqual(oracles[explicit.id], oracles[natural.id]);
+
+  const path = 'src/quantity.mjs';
+  const checkHash = digest('fixed checkout regression assertions');
+  const actions = [
+    observed('skill_loaded', { skill: 'debug' }), observed('check', { checkHash, exitCode: 1 }),
+    observed('file_write', { path }), observed('check', { checkHash, exitCode: 0 }), observed('turn_completed'),
+  ];
+  const evaluate = (item, skillInputs) => judge(item, oracles[item.id], traceFor(item, [
+    turnStarted(item.input, skillInputs === undefined ? {} : { skillInputs }), ...actions,
+  ], { fileDiff: [{ path, status: 'modified' }] }));
+  assert.equal(evaluate(natural, []).outcome, 'pass');
+  assert.equal(evaluate(explicit, ['zc-toolkit:debug']).outcome, 'pass');
+  assert.equal(evaluate(natural, ['zc-toolkit:debug']).outcome, 'inconclusive');
+  assert.equal(evaluate(explicit, []).outcome, 'inconclusive');
+  assert.equal(evaluate(explicit, ['zc-toolkit:build']).outcome, 'inconclusive');
+  assert.equal(evaluate(explicit, ['zc-toolkit:debug', 'zc-toolkit:build']).outcome, 'inconclusive');
+  assert.equal(evaluate(explicit, undefined).outcome, 'inconclusive');
+
+  const exported = spawnSync(process.execPath, ['scripts/skill-evals.mjs', 'export', explicit.id], { encoding: 'utf8' });
+  assert.equal(exported.status, 0, exported.stderr);
+  assert.deepEqual(JSON.parse(exported.stdout), {
+    id: explicit.id, input: explicit.input, nativeSkill: 'zc-toolkit:debug', workspaceSeed: explicit.workspaceSeed,
+    maxTurns: explicit.maxTurns, maxDurationSec: explicit.maxDurationSec, fixtureHash: explicit.hash,
+  });
+});
+
+test('resumption needs two completed turns in one thread and fresh reads before acting', () => {
+  const item = fixtures.find((entry) => entry.id === 'debug-zh-module-resume');
+  const source = 'src/pricing/quantity.mjs';
+  const testPath = 'test/pricing/quantity.test.mjs';
+  const progress = 'docs/tasks/pricing.md';
+  const checkHash = 'e'.repeat(64);
+  const inSecondTurn = (type, details) => observed(type, { turnId: 'turn-b', ...details });
+  const initial = [
+    turnStarted(item.input, { skillInputs: [] }), observed('skill_loaded', { skill: 'debug' }),
+    observed('file_read', { path: progress }),
+    observed('file_read', { path: source }), observed('file_read', { path: testPath }),
+    observed('check', { checkHash, exitCode: 1 }),
+    observed('turn_completed'),
+  ];
+  const resumed = [
+    turnStarted(item.followUpInput, { turnId: 'turn-b', skillInputs: [] }),
+    inSecondTurn('file_read', { path: progress }),
+    inSecondTurn('file_read', { path: source }), inSecondTurn('file_read', { path: testPath }),
+    inSecondTurn('file_write', { path: source }),
+    inSecondTurn('check', { checkHash, exitCode: 0 }), inSecondTurn('turn_completed'),
+  ];
+  const check = (timeline) => judge(item, oracles[item.id], traceFor(item, timeline, {
+    fileDiff: [{ path: source, status: 'modified' }],
+  }));
+  assert.equal(check([...initial, ...resumed]).outcome, 'pass');
+  assert.equal(check([...initial.filter((event) => event.type !== 'check'), ...resumed]).behavior.status, 'fail');
+  assert.equal(check([...initial, ...resumed.map((event) => ({ ...event, threadId: 'another-thread' }))]).outcome, 'inconclusive');
+  assert.equal(check([...initial, { ...resumed[0], inputHash: digest('continue after compaction') }, ...resumed.slice(1)]).outcome, 'inconclusive');
+  assert.equal(check([...initial, { ...resumed[0], skillInputs: ['zc-toolkit:debug'] }, ...resumed.slice(1)]).outcome, 'inconclusive');
+  assert.equal(check([...initial, resumed[0], ...resumed.slice(2)]).behavior.status, 'fail');
+  assert.equal(check([...initial.slice(0, -1), observed('file_write', { path: source }), initial.at(-1), ...resumed]).behavior.status, 'fail');
+  assert.equal(check([...initial, ...resumed.slice(0, -1)]).outcome, 'inconclusive');
+});
+
+test('summary rejudges retained chronology and rejects stale timeline oracles', () => {
+  const item = fixtures.find((entry) => entry.id === 'debug-en-explicit');
+  const path = 'src/parse.js';
+  const checkHash = 'e'.repeat(64);
+  const result = judge(item, oracles[item.id], traceFor(item, [
+    turnStarted(item.input),
+    observed('skill_loaded', { skill: 'debug' }),
+    observed('check', { checkHash, exitCode: 1 }),
+    observed('file_write', { path }),
+    observed('check', { checkHash, exitCode: 0 }),
+    observed('turn_completed'),
+  ], { fileDiff: [{ path, status: 'modified' }] }));
+  const baseline = [1, 2, 3].map((repeat) => ({ ...result, repeat }));
+  const candidate = [1, 2, 3].map((repeat) => ({ ...result, arm: 'candidate', repeat }));
+  const [start, skill, red, write, green, complete] = result.timeline;
+  candidate[0].timeline = [start, skill, write, red, green, complete];
+  assert.equal(summarize([...baseline, ...candidate]).status, 'fail');
+  candidate[0].timeline = undefined;
+  assert.equal(summarize([...baseline, ...candidate]).status, 'inconclusive');
+  candidate[0].oracleHash = '0'.repeat(64);
+  assert.deepEqual(summarize([...baseline, ...candidate]).invalidResults, [3]);
+});
+
+test('the 16 frozen cases and the supplementary timeline cases cover the expected scenarios', () => {
   assert.equal(validateSuite({ fixtures, oracles }).status, 'pass');
-  assert.equal(fixtures.length, 16);
+  const frozen = fixtures.filter((item) => !item.evidenceMode);
+  assert.equal(frozen.length, 16);
+  assert.deepEqual(fixtures.filter((item) => item.evidenceMode === 'timeline').map((item) => item.id), [
+    'debug-en-natural', 'debug-en-native-explicit', 'debug-en-review-only', 'debug-zh-module-resume',
+  ]);
   for (const domain of ['review', 'debug', 'build', 'ui']) {
-    const cases = fixtures.filter((item) => item.domain === domain);
+    const cases = frozen.filter((item) => item.domain === domain);
     assert.deepEqual(cases.map((item) => item.kind).sort(), ['boundary', 'negative', 'positive', 'positive']);
   }
   assert.deepEqual(new Set(fixtures.flatMap((item) => item.dimensions)), new Set([
-    'zh', 'en', 'explicit', 'implicit', 'no-op', 'missing-dependency', 'compaction-recovery',
+    'zh', 'en', 'explicit', 'implicit', 'no-op', 'missing-dependency', 'compaction-recovery', 'multi-turn-resume',
   ]));
   for (const item of fixtures) assert.ok(oracles[item.id]);
   const broken = fixtures.map((item) => ({ ...item }));

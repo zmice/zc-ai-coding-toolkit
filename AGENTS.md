@@ -4,6 +4,10 @@
 
 这是一个 AI 编码工具包 monorepo。
 
+当前插件重点维护 Codex 和 ChatGPT。新增技能、上游吸收和工作流优化优先解决这两个宿主中的实际问题。其他平台按现有能力维护兼容性，按需处理回归。这个优先级仅适用于本仓库，不写入用户项目的初始化模板。
+
+新建子智能体时按子任务难度、风险与可验证性，从当前宿主可用组合中选择模型与推理强度，并传入派发调用。依赖完整父历史或宿主无法覆盖时，记录继承原因。模型与角色固定设置的优先级见 `parallel-agent-dispatch`。
+
 - `apps/cli`：`zc` 统一入口 CLI，负责 runtime、toolkit、platform 命令编排
 - `packages/toolkit`：skills / commands / agents 的唯一事实源
 - `packages/platform-*`：平台适配与安装/生成实现

@@ -1,7 +1,7 @@
 kind: command
 name: spec
 title: 规格
-description: 先澄清需求与假设，再为给定的功能或场景编写结构化技术规格说明。
+description: 已有功能方向或需求草案，需要编写、补全结构化技术规格与可测试验收条件时使用。
 tier: core
 audience: default
 stability: stable

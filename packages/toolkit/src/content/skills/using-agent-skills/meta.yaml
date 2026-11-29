@@ -1,7 +1,7 @@
 kind: skill
 name: using-agent-skills
 title: 技能发现
-description: 在会话开始或不确定该用哪个 skill 时使用。负责发现、选择并调用合适的 agent skills，是所有其他技能的元入口。
+description: 核对当前宿主发现的技能、调用名和相邻能力边界时使用。任务分诊由 start 承接。
 tier: recommended
 audience: default
 stability: stable

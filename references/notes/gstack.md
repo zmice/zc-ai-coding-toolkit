@@ -84,3 +84,7 @@ Registered from historical upstream tracking. Initial baseline snapshot captured
 - absorbed locally through existing assets: repository reuse -> standard library/platform -> installed dependency -> minimal custom implementation, with security/error/accessibility boundaries preserved
 - future eval candidate: run a functional oracle before LOC/structure scoring; zero-diff is valid and judge failure must be reported as inconclusive
 - do not adopt branded shortcut comments, a second debt ledger, an eight-specialist review army, telemetry, browser runtime, auto-update or benchmark sandbox machinery
+
+## 2026-11-29 模块任务续作
+
+从 `0b7af8ac` 的 context-restore 采纳恢复前核对项目和分支的做法。在现有模块任务记录上增加任务、工作目录与验证结果的核对，沿用仓库已有载体。跨分支记录需先核对其变更是否已经进入当前工作区。[上游恢复流程](https://github.com/garrytan/gstack/blob/0b7af8ac/context-restore/SKILL.md)

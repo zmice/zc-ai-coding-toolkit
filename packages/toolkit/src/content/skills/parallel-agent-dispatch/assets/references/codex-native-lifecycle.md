@@ -41,7 +41,7 @@
 先核对当前派发工具的参数 schema；提供 `fork_turns` 时必须显式选择，省略参数不能视作节省上下文。某些 CLI 没有此字段：使用该 host 可验证的最小上下文机制并记录实际参数；无法确认隔离语义时记录限制，由 controller 判断是否降级串行，不传不存在的参数，也不虚报 `none`。支持该字段时遵循：
 
 - `none`：自包含 brief 的独立任务默认使用，包括 implementer / reviewer、代码地图和资料核查；brief 包含目标、绝对路径、约束、所有权、必要接口决策、验证与检查点
-- 最近 N 轮：仅在 brief 无法完整表达所需近期决策时选最小 N，说明依赖；不要仅因是 implementer / reviewer 就继承历史
+- 最近 N 轮：仅在工具明确支持数值且 brief 无法完整表达所需近期决策时选最小 N
 - `all`：只有任务真正依赖完整讨论历史时使用；需要说明原因
 
 不要把完整聊天历史、无关工具输出或其他 worker ledger 复制给 agent。reviewer 只接收 brief、report、scoped diff、验证证据和未决 finding。
@@ -72,11 +72,13 @@ batch size <= min(independent ready tasks with justified benefit, available chil
 
 ## Role And Model Defaults
 
-优先按职责使用已经加载的 `zc_*` role。canonical 角色不固定 model 或 reasoning effort；未显式配置时由宿主继承。用户自定义 role TOML、调用参数、`[agents]` 默认值和父任务设置按当前宿主优先级解析，不在本 lifecycle 再维护模型分档表，也不保证子任务一定与父任务同模型。
+优先按职责使用已加载的 `zc_*` role。执行 [共享选型规则](agent-opportunity-contract.md) 后，在支持覆盖的 `spawn_agent` 调用中显式传入选中的 `model` 和 `reasoning_effort`。只用该工具当前列出的模型及其支持档位。若工具规定覆盖参数需要独立上下文，用 `fork_turns="none"` 并提供自包含 brief；必须完整继承历史时用 `all` 并遵守该模式的参数限制。用户同时硬性要求两种不兼容的行为时，说明取舍。
 
-当前 host 尚未加载匹配角色或其元数据时，不虚报可用：由主线程处理，或在 host 允许显式模型选择时使用同等边界的通用 agent。实际生效的 role、model 和 effort 以当前 host 配置及新子任务记录为准。
+`zc agent plan` 生成的任务 brief 在未填模型时显示 `platform-default`。controller 应在真实派发前完成选型；若用户要求跟随宿主默认则尊重该要求。实际生效的 role、model 和 effort 以宿主回执为准。缺少匹配角色时，用同等边界的可用角色或交由主线程处理。
 
-只有用户要求、适用的项目规则或有证据的任务约束才选择显式模型；否则省略模型覆盖。若用户自定义 role 固定模型，先核对实际优先级，不为绕过用户设置而悄悄改派其他角色。
+Codex 对模型与强度分别解析：角色 TOML 的固定字段优先，其次是单次派发参数、`[agents]` 默认值和父任务。跳过已经由角色固定的字段，其他字段仍可按任务选择。若单次派发或全局默认指定模型但均未指定强度，会使用该模型的默认强度。只固定模型的角色会保留先前解析出的强度，应核对组合可用性。单次派发无需改写用户配置。[官方配置说明](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents)
+
+例如，宿主列出快速通用型与复杂推理型两类模型时，文件定位选前者，跨模块竞态诊断选后者。需要纠正范围或补证据时复用原线程。`followup_task` 若没有选型参数，沿用该线程；确需更换模型时，交接已有证据到新线程并记录原因。
 
 权限继承父会话。角色中的 legacy `sandbox_mode` 不建立独立权限边界，也不覆盖父会话的 sandbox / approval 设置；只读角色正文同样不是强制只读沙箱。派发、写入和 fan-in 以 host 实际生效权限为准，生成配置或静态检查不等于真实子任务已经验证。
 

@@ -14,7 +14,7 @@
 - 可选 Codex plugin bundle：`.codex-plugin/plugin.json` + `skills/` + `agents/` + `assets/zc-agents/`
 - 可选 Codex marketplace bundle：`.agents/plugins/marketplace.json` + `AGENTS.md` / `.codex/AGENTS.md` + `plugins/zc-toolkit/` / `.codex/plugins/zc-toolkit/`
 
-`.codex/config.toml` / `.codex/agents/` 与插件内 `skills/` / `agents/` 是两条不同安装面。插件 Markdown agent 提供角色说明；standalone TOML 是官方逐角色配置面。角色职责与模型策略分离。
+`.codex/config.toml` / `.codex/agents/` 与插件内 `skills/` / `agents/` 是两条不同安装面。插件 Markdown agent 提供角色说明；standalone TOML 是官方逐角色配置面。模型选择发生在新子任务派发时，依据当前任务和宿主公开的可用组合。文件定位可选快速模型，跨模块故障可选更强推理。角色 TOML 固定的字段优先，生效结果以宿主记录为准。
 
 插件中的每个 command 仅生成一个同名 skill，保留完整正文及 `zc:*` 语义。新 bundle 不再分发 `commands/`，避免 Codex 将它再次迁移为 `source-command-*` skill。原生 skill 调用继续保留；旧 slash command 或显式 `source-command-*` 调用需要改用同名 skill，不承诺这些旧入口兼容。此生成规则不修改本机缓存，也不保证已有会话中的迁移入口立即消失。传统 standalone 安装的 `zc-*` 命名不变。
 

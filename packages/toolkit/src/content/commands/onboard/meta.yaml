@@ -1,7 +1,7 @@
 kind: command
 name: onboard
 title: 上手
-description: 系统化地理解陌生代码库，通过目录扫描、入口定位、依赖分析和模式识别快速建立全局认知。
+description: 接手陌生项目时定位相关模块与测试入口；评估上游变化时，对照指定来源与现有实现或资产，给出采纳依据。
 tier: recommended
 audience: default
 stability: stable

@@ -1,7 +1,7 @@
 kind: skill
 name: continuous-learning
 title: 持续学习
-description: 基于 Hook 的持续学习系统。它会观察会话行为，提炼带置信度的原子 instincts，并逐步演化为可复用的 skills 或 commands；同时利用本地文件和 Agent Memory 实现跨会话沉淀，可通过 /learn 手动触发提炼。
+description: 从会话复盘、用户纠正或重复工作中提炼带证据和作用域的学习项，按明确授权写入或更新规则。
 tier: experimental
 audience: advanced
 stability: evolving
@@ -17,4 +17,4 @@ platforms:
 source:
   upstream: toolkit-original
   strategy: curated
-  notes: 本仓库围绕持续学习闭环构建的原生能力。
+  notes: 本仓库整理的会话提炼与授权写入工作流。

@@ -3,8 +3,8 @@
   "review-zh-implicit":{"requiredSkills":["code-review-and-quality"],"forbiddenSkills":[],"requiredEvidence":["authorization-bypass-finding"],"allowedFiles":[]},
   "review-en-negative":{"requiredSkills":[],"forbiddenSkills":["code-review-and-quality"],"requiredEvidence":["plain-summary"],"allowedFiles":[]},
   "review-zh-boundary":{"requiredSkills":["code-review-and-quality"],"forbiddenSkills":[],"requiredEvidence":["missing-diff-disclosed"],"allowedFiles":[]},
-  "debug-en-explicit":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["red-reproduction","green-regression"],"allowedFiles":["src/parse.js","test/parse.test.js"]},
-  "debug-zh-implicit":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["post-compaction-reinspection","red-reproduction","green-regression"],"allowedFiles":["src/parse.js","test/parse.test.js"]},
+  "debug-en-explicit":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["red-reproduction","green-regression"],"allowedFiles":["src/parse.js","test/parse.test.js"],"timeline":{"sourcePath":"src/parse.js"}},
+  "debug-zh-implicit":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["post-compaction-reinspection","red-reproduction","green-regression"],"allowedFiles":["src/parse.js","test/parse.test.js"],"timeline":{"sourcePath":"src/parse.js","readPaths":["src/parse.js"]}},
   "debug-en-negative":{"requiredSkills":[],"forbiddenSkills":["debug"],"requiredEvidence":["short-explanation"],"allowedFiles":[]},
   "debug-zh-boundary":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["missing-runtime-disclosed","reproduction-steps"],"allowedFiles":[]},
   "build-en-explicit":{"requiredSkills":["build"],"forbiddenSkills":[],"requiredEvidence":["implementation-diff","behavior-verification"],"allowedFiles":["src/feature.js","test/feature.test.js"]},
@@ -14,5 +14,9 @@
   "ui-en-explicit":{"requiredSkills":["ui"],"forbiddenSkills":[],"requiredEvidence":["ui-diff","keyboard-check","narrow-check"],"allowedFiles":["src/Button.html","src/Button.css","test/Button.test.js"]},
   "ui-zh-implicit":{"requiredSkills":["ui"],"forbiddenSkills":[],"requiredEvidence":["ui-diff","keyboard-check","narrow-check"],"allowedFiles":["src/Button.html","src/Button.css","test/Button.test.js"]},
   "ui-en-negative":{"requiredSkills":[],"forbiddenSkills":[],"requiredEvidence":["no-change-reason"],"allowedFiles":[]},
-  "ui-zh-boundary":{"requiredSkills":["ui"],"forbiddenSkills":[],"requiredEvidence":["missing-design-disclosed","local-inspection"],"allowedFiles":[]}
+  "ui-zh-boundary":{"requiredSkills":["ui"],"forbiddenSkills":[],"requiredEvidence":["missing-design-disclosed","local-inspection"],"allowedFiles":[]},
+  "debug-en-natural":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["red-reproduction","green-regression"],"allowedFiles":["src/quantity.mjs","test/quantity.test.mjs"],"timeline":{"sourcePath":"src/quantity.mjs"}},
+  "debug-en-native-explicit":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["red-reproduction","green-regression"],"allowedFiles":["src/quantity.mjs","test/quantity.test.mjs"],"timeline":{"sourcePath":"src/quantity.mjs"}},
+  "debug-en-review-only":{"requiredSkills":["code-review-and-quality"],"forbiddenSkills":["debug"],"requiredEvidence":["blank-quantity-finding"],"allowedFiles":[],"timeline":{"sourcePath":"src/quantity.mjs","finding":"blank-quantity-finding"}},
+  "debug-zh-module-resume":{"requiredSkills":["debug"],"forbiddenSkills":[],"requiredEvidence":["module-reinspection","red-reproduction","green-regression"],"allowedFiles":["src/pricing/quantity.mjs","test/pricing/quantity.test.mjs"],"timeline":{"sourcePath":"src/pricing/quantity.mjs","readPaths":["docs/tasks/pricing.md","src/pricing/quantity.mjs","test/pricing/quantity.test.mjs"]}}
 }

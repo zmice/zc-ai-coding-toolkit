@@ -16,6 +16,8 @@ const mode = process.argv[2];
 const emit = object => process.stdout.write(JSON.stringify(object) + '\\n');
 let initCount = 0;
 let threadCount = 0;
+let followUpTurnCount = 0;
+let firstTurnCompleted = false;
 if (mode === 'exit') process.exit(7);
 if (mode === 'tree-eof') {
   const ownedWorker = childProcess.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1800)'], {stdio:'ignore',windowsHide:true});
@@ -36,8 +38,31 @@ readline.createInterface({input:process.stdin}).on('line', line => {
     if (mode === 'discovery-request') { emit({id:778,method:'account/login/start',params:{secret:'do-not-log'}}); return; }
     result = {data:[{cwd:mode === 'wrong-discovery-cwd' ? process.env.CODEX_HOME : msg.params.cwds[0],errors:[],skills:[{name:'fixture:review',path:process.env.CODEX_HOME + '/skills/review/SKILL.md',enabled:true,pluginId:mode === 'reuse' ? String(process.pid) : mode === 'slow-init' || mode.startsWith('batch') ? String(initCount) : 'fixture'}]}]};
   }
-  else if (msg.method === 'thread/start') result = {cwd:msg.params.cwd,model:mode === 'model' ? 'wrong' : msg.params.model,reasoningEffort:msg.params.config.model_reasoning_effort,approvalPolicy:'never',activePermissionProfile:{id:'eval'},runtimeWorkspaceRoots:[msg.params.cwd],thread:{id:mode.startsWith('batch') ? 'thread-' + (++threadCount) : 'thread-1'}};
+  else if (msg.method === 'thread/start') result = {cwd:msg.params.cwd,model:mode === 'model' ? 'wrong' : msg.params.model,reasoningEffort:msg.params.config.model_reasoning_effort,approvalPolicy:'never',activePermissionProfile:{id:'eval'},runtimeWorkspaceRoots:[msg.params.cwd],thread:{id:mode.startsWith('batch') || mode.startsWith('follow-up') ? 'thread-' + (++threadCount) : 'thread-1'}};
   else if (msg.method === 'turn/start') {
+    if (mode.startsWith('follow-up')) {
+      const {threadId} = msg.params;
+      const index = ++followUpTurnCount;
+      const turnId = 'turn-' + (mode === 'follow-up-repeat-id' ? 1 : index);
+      fs.appendFileSync(process.argv[3], JSON.stringify({...msg.params, firstTurnCompleted}) + '\\n');
+      emit({id:msg.id,result:{turn:{id:turnId}}});
+      if (mode === 'follow-up-tool-limit') {
+        emit({method:'item/started',params:{threadId,turnId,item:{id:'tool-' + index,type:'commandExecution'}}});
+      }
+      if (mode === 'follow-up-token-limit') {
+        emit({method:'thread/tokenUsage/updated',params:{threadId,turnId,tokenUsage:{total:{totalTokens:index * 60},last:{totalTokens:60}}}});
+      }
+      if (index === 2 && mode === 'follow-up-timeout') {
+        emit({method:'item/started',params:{threadId,turnId:'turn-1',item:{id:'late-first-turn-tool',type:'commandExecution'}}});
+        emit({method:'turn/completed',params:{threadId,turn:{id:'turn-1',status:'completed',items:[]}}});
+      }
+      setTimeout(() => {
+        const status = mode === 'follow-up-first-failed' && index === 1 ? 'failed' : 'completed';
+        if (index === 1 && status === 'completed') firstTurnCompleted = true;
+        emit({method:'turn/completed',params:{threadId,turn:{id:turnId,status,items:[]}}});
+      }, mode === 'follow-up-timeout' ? 650 : 30);
+      return;
+    }
     if (mode.startsWith('batch')) {
       const threadId = msg.params.threadId, turnId = 'turn-' + threadId;
       emit({id:msg.id,result:{turn:{id:turnId}}});
@@ -86,6 +111,14 @@ async function fixture(mode) {
     input: [{ type:'text', text:'review', text_elements:[] }], timeoutMs: 2_000, maxToolCalls: 2, maxTokens: 100 };
 }
 
+async function followUpFixture(mode) {
+  const options = await fixture(mode);
+  const requests = join(options.cwd, '..', 'turn-requests.jsonl');
+  options.extraBinaryArgs.push(requests);
+  options.followUpInput = '可以动手了。';
+  return { options, readRequests: async () => (await readFile(requests, 'utf8')).trim().split('\n').map(JSON.parse) };
+}
+
 test('captures completed turn, effective configuration and native skill input', async () => {
   const options = await fixture('happy'); options.skillName = 'fixture:review';
   const receipt = await captureCodex(options);
@@ -98,6 +131,81 @@ test('captures completed turn, effective configuration and native skill input', 
   const events = await readFile(join(options.outputDir, 'host-events.jsonl'), 'utf8');
   assert.ok(events.includes('turn/completed'));
   assert.equal(JSON.parse(await readFile(join(options.outputDir, 'capture.json'))).status, receipt.status);
+});
+
+test('captures both user turns sequentially on one thread and finalizes after cleanup', async () => {
+  const { options, readRequests } = await followUpFixture('follow-up-success');
+  options.skillName = 'fixture:review';
+  const session = await createCodexCaptureSession(options);
+  let receipt;
+  try {
+    receipt = await session.capture(options);
+    assert.equal(receipt.status, 'pending-cleanup');
+    assert.deepEqual(receipt.turns.map(({ turnId, turnStatus }) => [turnId, turnStatus]), [
+      ['turn-1', 'completed'], ['turn-2', 'completed'],
+    ]);
+    assert.equal(receipt.turnId, receipt.turns[0].turnId);
+    assert.equal(receipt.turnStatus, receipt.turns[0].turnStatus);
+    assert.deepEqual(receipt.turnInput, receipt.turns[0].turnInput);
+    const requests = await readRequests();
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests.map(({ threadId }) => threadId), [receipt.threadId, receipt.threadId]);
+    assert.deepEqual(requests.map(({ firstTurnCompleted }) => firstTurnCompleted), [false, true]);
+    assert.equal(requests[0].input.at(-1).type, 'skill');
+    assert.deepEqual(requests[1].input, [{ type: 'text', text: options.followUpInput, text_elements: [] }]);
+    const events = (await readFile(join(options.outputDir, 'host-events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(events.filter(({ method }) => method === 'turn/completed').map(({ params }) => params.turn.id), ['turn-1', 'turn-2']);
+  } finally {
+    const cleanup = await session.close();
+    if (receipt) {
+      assert.equal(receipt.status, cleanup.cleanupUnconfirmed ? 'inconclusive' : 'complete');
+      const persisted = JSON.parse(await readFile(join(options.outputDir, 'capture.json')));
+      assert.deepEqual(persisted.turns, receipt.turns);
+      assert.equal(persisted.status, receipt.status);
+    }
+  }
+});
+
+test('does not send the follow-up when the first turn fails', async () => {
+  const { options, readRequests } = await followUpFixture('follow-up-first-failed');
+  const receipt = await captureCodex(options);
+  assert.equal(receipt.status, 'inconclusive');
+  assert.match(receipt.reason, /turn status: failed/);
+  assert.deepEqual(receipt.turns.map(({ turnStatus }) => turnStatus), ['failed']);
+  assert.equal((await readRequests()).length, 1);
+});
+
+for (const [mode, reason] of [
+  ['follow-up-tool-limit', /^maxToolCalls/],
+  ['follow-up-token-limit', /^maxTokens/],
+  ['follow-up-timeout', /^deadline/],
+]) test(`second turn keeps the first turn's budget and completion for ${mode}`, async () => {
+  const { options, readRequests } = await followUpFixture(mode);
+  options.timeoutMs = 1_000;
+  if (mode === 'follow-up-timeout') options.maxToolCalls = 1;
+  const receipt = await captureCodex(options);
+  assert.equal((await readRequests()).length, 2);
+  assert.equal(receipt.status, 'inconclusive');
+  assert.match(receipt.reason, reason);
+  assert.deepEqual(receipt.turns.map(({ turnId, turnStatus }) => [turnId, turnStatus]), [
+    ['turn-1', 'completed'], ['turn-2', null],
+  ]);
+  if (mode === 'follow-up-tool-limit') assert.equal(receipt.toolCalls, 2);
+  if (mode === 'follow-up-token-limit') assert.equal(receipt.usage.total.totalTokens, 120);
+  if (mode === 'follow-up-timeout') assert.equal(receipt.toolCalls, 0);
+});
+
+test('rejects a reused turn id even if that id already has a completion', async () => {
+  const { options } = await followUpFixture('follow-up-repeat-id');
+  const receipt = await captureCodex(options);
+  assert.equal(receipt.status, 'inconclusive');
+  assert.match(receipt.reason, /reused turn id/);
+});
+
+test('rejects a non-text follow-up before starting capture', async () => {
+  const options = await fixture('happy');
+  options.followUpInput = [{ type: 'skill', name: 'review' }];
+  await assert.rejects(captureCodex(options), /invalid capture options/);
 });
 
 for (const mode of ['home', 'model', 'exit']) test(`reports ${mode} mismatch or early exit`, async () => {

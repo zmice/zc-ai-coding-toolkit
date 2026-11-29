@@ -94,3 +94,9 @@ Registered from historical upstream tracking. Initial baseline snapshot captured
 - local adaptation: clear, local and reversible tasks may proceed under existing authorization; universal 2-3-option and approval gates are not adopted
 - worktree cleanup remains fail-closed: when removal is refused, inspect complete status and present commit/move/delete choices; never force removal by default
 - do not copy the upstream five-round fix loop, controller-overrides-user rulings, platform-specific model settings or adapter prose
+
+## 2026-11-29 复核审查意见中的兼容性前提
+
+- 固定来源为 [receiving-code-review 的外部意见与旧版本示例](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/receiving-code-review/SKILL.md#source-specific-handling)。本轮从既有提交提取机制，远端报告与 11 月 6 日快照的 HEAD 相同。
+- 原有 `review-response-and-resolution` 要求核对规格并在修复后回归，但遇到“可以删掉旧分支”时，未指明先验证哪个版本或输入仍受支持。现将最低支持版本、入口及兼容用例放在采纳意见前。
+- 走查用例：若项目支持系统版本 12，而替换 API 从 13 起可用，应给出版本 12 的入口和预期行为并保留兼容分支。若最低支持版本已正式升为 13，且契约覆盖的输入均可经新 API 处理，则可删除旧分支，并在最低版本验证。对公开接口，仅搜索仓库内调用不足以证明可删除。

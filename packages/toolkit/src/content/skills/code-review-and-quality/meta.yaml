@@ -1,13 +1,14 @@
 kind: skill
 name: code-review-and-quality
 title: 代码审查与质量
-description: 进行多维度代码审查。适用于合并任何变更之前；也适用于审查自己、其他代理或人类编写的代码，在进入主分支前从多个维度评估质量。
+description: 审查指定代码变更的风险，或在合并前评估整组变更的覆盖与验证证据。
 tier: recommended
 audience: advanced
 stability: stable
 suggests:
   - skill:review-response-and-resolution
   - skill:engineering-principles
+  - skill:security-and-hardening
 platforms:
   - qwen
   - codex

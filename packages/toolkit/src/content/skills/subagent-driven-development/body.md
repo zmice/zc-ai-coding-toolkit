@@ -65,11 +65,7 @@ controller owns fan-in
 
 ## 模型选择
 
-- 规格完整、机械任务：快速模型
-- 多文件集成与一般 review：标准模型
-- 架构判断、复杂故障和最终整体 review：更强模型
-
-重试是否升级模型取决于失败原因，不因“贵”或“强”本身判断。Codex role TOML 已配置 model / reasoning 时视为 hard pin，不要假定显式 spawn 会覆盖；sandbox 则以 parent turn 的 live sandbox / approval override 和 host 实际生效权限为准。未指定时写 `platform-default`。
+每次创建独立 worker 时，读取 `skill:parallel-agent-dispatch` 及其引用的共享契约，执行「按子任务选择模型」。按当前任务的复杂度、可验证性与风险从宿主可用组合中选择，并实际传入模型与推理强度。补上下文或修正输入时优先复用原线程；更换模型应有新的任务要求或失败证据。
 
 ## 完成门禁
 

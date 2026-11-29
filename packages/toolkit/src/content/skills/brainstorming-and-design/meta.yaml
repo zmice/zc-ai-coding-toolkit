@@ -1,7 +1,7 @@
 kind: skill
 name: brainstorming-and-design
 title: 方案探索
-description: 在需求模糊、跨模块、存在不可逆决策或真实方案分歧时使用。通过协作式对话探索用户意图、需求和设计方向，把 idea-refine 的发散收敛与 spec-driven-development 的规格化阶段衔接起来。
+description: 目标已知，具体设计路线存在实质分歧，或需评估跨模块边界、外部契约和不可逆设计决策时使用。
 tier: recommended
 audience: default
 stability: stable

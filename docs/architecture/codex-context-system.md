@@ -23,6 +23,8 @@ Managed context is layered:
 - `.codex/context/modules/<module>.md`: optional concise module-specific facts for large projects
 - `.codex/context/docs.md`: long-term docs index, ADR index, and reading order
 
+The CLI also seeds `.codex/context/development.md` once. The project owns its contents. The initialization skill follows representative code, API documentation sources, and tests to record module-specific conventions or link existing guidance. Refreshes preserve these notes, including explicitly empty files. Module progress belongs with the project's task records.
+
 Projects may keep `.codex/context/**` local or commit it. The command must respect the repository policy instead of assuming every project wants generated context in Git.
 
 ## Command Contract

@@ -135,7 +135,7 @@ Every writable task must declare:
 - forbidden files or directories
 - expected line ranges when practical
 - intent set, such as `tests-only`, `docs-only`, `module-a-impl`
-- agent role and model, or the explicit `platform-default` fallback
+- agent role and requested model. A generated brief uses `platform-default` when the model was unspecified. At dispatch, resolve the model and effort against the task and available host options, respecting any explicit request to inherit. Record the requested and host-reported settings separately.
 - loop budget
 - verification command
 

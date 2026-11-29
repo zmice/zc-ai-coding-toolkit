@@ -51,3 +51,9 @@ Active official Agent Skills reference with a public specification pointer, exam
 - added `.claude-plugin` and `THIRD_PARTY_NOTICES.md` to the governance surface
 - retained explicit monitoring for `skills/skill-creator` and `skills/frontend-design` instead of registering the whole `skills` tree
 - reason: skill-level licenses differ, and monitoring every document skill would blur discovery with permission to absorb; additional skills remain subject to individual license and relevance review
+
+## 2026-11-29 范围复核
+
+`e4bb5d96` 的登记范围外变化包括 DOCX 等文档处理技能。本轮维护重点是 Codex／ChatGPT 的技能触发、工程任务续作和入口迁移，保留现有 source_paths。后续报告可继续显示这一范围差异。
+
+同日在已登记的 [skill-creator 固定版本](https://github.com/anthropics/skills/blob/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/skill-creator/SKILL.md) 复核描述调优方法。将“用共用主题但交付物不同的近邻请求检验误触发”和“隔离调优样本与留出样本”补入本地质量门禁。本次采纳来自既有内容。原文按该目录的 Apache-2.0 许可发布，此处仅重述评估方法，样例按本项目任务编写。

@@ -235,6 +235,8 @@ npm install -g @qwen-code/qwen-code@latest
 | `qwen` | `zc:*` namespaced command | `zc:start -> zc:start` |
 | `qoder-cn` | 插件命名空间限定，通过 `.qoder-plugin/plugin.json` 承载 | `zc:start -> /zc-toolkit:start` |
 
+在 Codex 插件中输入 `$` 并选择当前会话列出的技能，例如选中 `$zc-toolkit:debug` 后补上复现步骤。直接输入“这个计数错了，帮我修复”会由宿主按任务选择技能；“用同一份报错写一份交接说明，只写文档”应交付文档。`zc:debug` 是跨平台语义名，作为普通文本输入时和宿主中的显式技能选择分开判断。
+
 同时：
 
 - 传统文件系统安装的 workflow / 专项 skill 会带 `zc-` 前缀
@@ -332,6 +334,7 @@ zc platform plugin codex --git
 zc platform plugin codex --register
 zc platform plugin codex --install
 zc platform plugin codex --status
+zc platform plugin codex --repair-entry --plan --json
 zc platform plugin codex --upgrade
 zc platform plugin codex --install --with-agents
 zc platform plugin codex --status --with-agents

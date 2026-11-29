@@ -121,22 +121,6 @@ function formatPackageScriptCommand(packageManager: string, scriptName: string):
   return scriptName;
 }
 
-function renderCliVerificationHint(packageManager: string): string {
-  if (packageManager === "pnpm") {
-    return "- CLI 改动：运行 `pnpm --dir apps/cli test` 的定向测试。";
-  }
-
-  if (packageManager === "npm") {
-    return "- CLI 改动：运行 `npm --prefix apps/cli test` 的定向测试。";
-  }
-
-  if (packageManager === "yarn") {
-    return "- CLI 改动：运行 `yarn --cwd apps/cli test` 的定向测试。";
-  }
-
-  return "- CLI 改动：进入 `apps/cli` 后按该包的 `test` script 运行定向测试。";
-}
-
 function renderAgentsContextBlock(input: CodexContextInitSnapshot): string {
   return [
     agentsBlockStart,
@@ -145,11 +129,12 @@ function renderAgentsContextBlock(input: CodexContextInitSnapshot): string {
     `- 项目：\`${input.projectName}\``,
     `- 速览：${formatProjectSummary(input)}`,
     "- 项目上下文索引：`.codex/context/project.md`",
+    "- 开发前读 `.codex/context/development.md` 和目标模块约定，确认注释、文档与验证要求。",
     "- 命令与验证索引：`.codex/context/commands.md`",
     "- 模块入口索引：`.codex/context/modules/README.md`",
     "- 长期文档索引：`.codex/context/docs.md`",
     "- 任务开始时先读本入口，再按索引渐进式读取本次需要的源码、测试和文档。",
-    "- 当模块结构、验证命令、安装方式或关键约定变化时，主动运行 `zc context doctor`，必要时再运行 `zc context update --write`。",
+    "- 模块交接前更新任务或进度记录，写明已验证结果和下一步。模块结构、验证命令、文档入口或开发约定变化时，同步对应规范并运行 `zc context doctor`，按需用 `zc context update --write` 刷新索引。",
     agentsBlockEnd,
   ].join("\n");
 }
@@ -261,7 +246,7 @@ ${questionLines.join("\n")}
 ## 上下文边界
 
 - 根 \`AGENTS.md\` 只保留长期规则和上下文索引。
-- 详细项目事实放在 \`.codex/context/**\`，按任务渐进式读取。
+- 开发约定与来源由项目维护在 \`.codex/context/development.md\` 或其链接的模块文档；其余生成索引用 \`zc context update\` 刷新。
 - 任务过程、agent transcript 和未验证推断不进入长期上下文。
 
 ## 主动维护规则
@@ -270,7 +255,7 @@ ${questionLines.join("\n")}
 - 如果新增/修改验证脚本，刷新 \`.codex/context/commands.md\`。
 - 如果新增长期文档、ADR 或发布说明，刷新 \`.codex/context/docs.md\`。
 - 如果根入口规则变化，保留用户内容，只更新 \`zc-context:init\` managed block。
-- 任务阶段切换或上下文失焦时，优先使用 \`$ctx-health\` / \`$context-engineering\` 重新压缩上下文。
+- 任务阶段切换或上下文失焦时，从当前宿主的技能目录选中对应的 ctx-health 或 context-engineering 入口，核对任务和模块后继续。
 `;
 }
 
@@ -279,6 +264,10 @@ function renderCommandsContext(input: CodexContextInitSnapshot): string {
     ? Object.entries(input.scripts).map(([name, command]) => `- \`${formatPackageScriptCommand(input.packageManager, name)}\`: \`${command}\``)
     : ["- 未检测到 `package.json` scripts；按项目文档或任务要求选择验证命令。"];
   const initializedAt = getInitializedAt(input);
+  const moduleChecks = (input.moduleSummaries ?? []).flatMap((module) => {
+    const scripts = (module.scripts ?? []).filter((name) => /^(?:test|check|verify)(?::|$)/u.test(name));
+    return scripts.length ? [`- 在 \`${module.path}\` 核对并运行该模块的 scripts：${formatInlineList(scripts, "")}。`] : [];
+  });
 
   return `${codexContextManagedMarker}
 # Commands And Verification
@@ -290,13 +279,11 @@ Last refreshed at ${input.generatedAt}.
 
 ${scriptLines.join("\n")}
 
-## 验证选择
+${moduleChecks.length ? "## 模块验证入口\n\n" + moduleChecks.join("\n") + "\n\n" : ""}## 验证选择
 
-- 内容或文档改动：至少运行 \`git diff --check\`。
-- toolkit 内容改动：运行 \`node apps/cli/dist/cli/index.js toolkit lint --json\` 或对应包测试。
-${renderCliVerificationHint(input.packageManager)}
-- 平台生成器改动：运行对应 \`packages/platform-*/\` 测试。
-- 上下文改动：先运行 \`zc context doctor --json\`，写入后再运行相关 CLI 测试。
+- 开发中先运行覆盖改动的单元测试或最小定向检查，具体命令从模块构建配置、README 或 CI 确认。
+- 模块完成时运行模块回归；跨模块契约变化时验证依赖方。大功能收尾、影响面扩大或项目门禁要求时运行全量测试。
+- 在模块任务记录中写明实际执行范围、结果和待验证项；生成索引写入后运行 \`zc context doctor --json\`。
 `;
 }
 
@@ -405,6 +392,7 @@ function renderManifest(input: CodexContextInitSnapshot, artifacts: readonly str
       "module layout changed",
       "verification command changed",
       "documentation index changed",
+      "module development conventions or API documentation source changed",
       "root AGENTS.md routing changed",
       "agent reported missing or stale context",
     ],
@@ -495,6 +483,30 @@ function createContextArtifacts(
       relativePath: ".codex/context/docs.md",
       content: renderDocsContext(snapshot),
       managed: true,
+    },
+    {
+      relativePath: ".codex/context/development.md",
+      // This is a project-owned note after creation, including when the user clears it.
+      content: existingFileMap.get(".codex/context/development.md") ?? [
+        "# 项目开发约定",
+        "",
+        "按目标模块的现有实现、构建配置和维护文档完善此页。已有团队规范时链接原文，记录适用范围与来源。后续由项目维护，生成器仅在文件缺失时创建。",
+        "初始化取证时使用[模块索引](modules/README.md)、[文档入口](docs.md)和[命令索引](commands.md)。",
+        "",
+        "## 注释与接口文档",
+        "",
+        "沿用模块的注释风格，简明说明字段的业务含义与约束、类和方法的职责，以及关键实现的原因。对外接口同步维护请求、响应、错误和字段说明。已有在线文档生成链时，从现有端点追踪到注解或 schema，核对文档生成结果。",
+        "",
+        "## 模块任务与交接",
+        "",
+        "按可独立验收的模块拆分工作。记录模块 README、任务进度和接口对接文档的位置。每个切片完成时，在对应任务记录更新已完成项、验证结果、依赖和下一步，再推进后续模块。跨模块契约需列出提供方和使用方。",
+        "",
+        "## 验证与维护",
+        "",
+        "从模块测试、构建配置或 CI 找到实际可用的命令，记录运行目录、单元测试选择方式、模块回归和全量门禁。开发中先验证受影响单元，模块或大功能收尾时按影响面扩大范围。命令、接口或约定变化时同步更新此页或所链接的原文。",
+        "",
+      ].join("\n"),
+      managed: false,
     },
   ];
 

@@ -125,3 +125,7 @@ Already covered locally:
 - candidate upgrades: protect unrelated unfinished plans; use current-value ratchets and detect weakened gates; expand performance evidence for query plans, index shape, pool exhaustion, cache invalidation/stampede and regression guards
 - no new `constraint-driven-development` asset or `/constraints` command; mechanisms must enter existing principles, CI, review and performance assets only when locally scoped
 - unregistered platform manifests and copied command surfaces remain outside `source_paths` this cycle; the note records the non-adoption decision instead of mirroring adapters
+
+## 2026-11-29 调试触发与行为评测
+
+从 `e997ac5b` 选择一对相邻请求作为本地评测设计参考：自然语言描述可复现故障时检查调试入口，明确只要评审时检查是否越界启动修复。分别评价技能选择和任务结果。Codex 的加载证据取自宿主注入或成功读取的技能文件；上游的工具名匹配器不适用于这个宿主。案例与裁判在本地编写。[调试正例](https://github.com/addyosmani/agent-skills/tree/e997ac5b/evals/plugin/debugging-fires-on-pasted-diff) · [相邻负例](https://github.com/addyosmani/agent-skills/tree/e997ac5b/evals/plugin/debugging-stays-quiet-on-review)

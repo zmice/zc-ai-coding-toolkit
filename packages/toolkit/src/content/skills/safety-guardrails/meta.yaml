@@ -1,7 +1,7 @@
 kind: skill
 name: safety-guardrails
 title: 安全护栏
-description: 在 AI 执行潜在破坏性操作时施加安全护栏。适用于生产环境、关键基础设施或敏感文件附近的工作，通过 Careful、Freeze、Guard 三种模式减少误删、危险命令和越权修改风险。
+description: 在有破坏性操作或关键路径保护需求时使用 Careful、Freeze 或 Guard，核对授权和变更范围。
 tier: recommended
 audience: default
 stability: stable

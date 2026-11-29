@@ -105,7 +105,13 @@ const contextRelativePaths = [
   ".codex/context/commands.md",
   ".codex/context/modules/README.md",
   ".codex/context/docs.md",
+  ".codex/context/development.md",
   ".codex/context/manifest.json",
+] as const;
+
+const buildManifests = [
+  "package.json", "pom.xml", "build.gradle", "build.gradle.kts",
+  "pyproject.toml", "go.mod", "Cargo.toml",
 ] as const;
 
 function normalizePathForDisplay(path: string): string {
@@ -240,7 +246,7 @@ function hasUserAuthoredAgentsContent(content: string | null): boolean {
 function collectContextEntryFiles(root: string, existingAgentsContent: string | null): string[] {
   return collectExistingPaths(root, [
     "AGENTS.md",
-    "package.json",
+    ...buildManifests,
     "pnpm-workspace.yaml",
     "tsconfig.json",
     ".gitignore",
@@ -294,6 +300,16 @@ async function collectModuleSummaries(root: string): Promise<ContextModuleSummar
       }
 
       modules.push(await collectPackageModuleSummary(root, `${base}/${entry.name}`));
+    }
+  }
+
+  // Mixed workspaces often keep their Java service or web client directly under the root.
+  const rootEntries = existsSync(root) ? await readdir(root, { withFileTypes: true }) : [];
+  const reserved = new Set(["apps", "packages", "src", "node_modules", "vendor", "dist", "build", "target", "coverage", "references"]);
+  for (const entry of rootEntries) {
+    if (entry.isDirectory() && !entry.name.startsWith(".") && !reserved.has(entry.name)
+      && buildManifests.some((file) => existsSync(join(root, entry.name, file)))) {
+      modules.push(await collectPackageModuleSummary(root, entry.name));
     }
   }
 
@@ -408,6 +424,13 @@ async function createContextSnapshot(root: string): Promise<ContextInitSnapshot>
     "docs/README.md",
     "docs/architecture",
     "docs/adr",
+    "docs/api",
+    "docs/contracts",
+    "docs/development",
+    "docs/tasks",
+    "docs/plans",
+    "openapi.yaml",
+    "openapi.json",
     "docs/release-guide.md",
     "docs/release-checklist.md",
     "references/README.md",
@@ -420,9 +443,8 @@ async function createContextSnapshot(root: string): Promise<ContextInitSnapshot>
   const sourcePaths = unique([
     ...entryFiles,
     ...docPaths,
-    ...moduleSummaries
-      .map((module) => `${module.path}/package.json`)
-      .filter((path) => existsSync(join(root, path))),
+    ...moduleSummaries.flatMap((module) =>
+      collectExistingPaths(root, buildManifests.map((file) => `${module.path}/${file}`))),
     ...moduleSummaries
       .map((module) => `${module.path}/README.md`)
       .filter((path) => existsSync(join(root, path))),
@@ -476,7 +498,10 @@ async function writeContextInitPlan(plan: ContextInitPlan): Promise<void> {
 
     const path = join(plan.root, artifact.relativePath);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, artifact.content, "utf8");
+    await writeFile(path, artifact.content, {
+      encoding: "utf8",
+      flag: artifact.action === "create" ? "wx" : "w",
+    });
   }
 }
 
@@ -620,7 +645,7 @@ export function registerContextCommand(program: Command): void {
     .option("-p, --project", "从当前目录向上解析最近项目根（默认）")
     .option("--plan", "只输出计划（默认）")
     .option("--write", "写入 AGENTS.md managed block 和 .codex/context 文件")
-    .option("--force", "允许覆盖 .codex/context 下未带 managed marker 的已有文件")
+    .option("--force", "允许覆盖受管索引位置的已有文件；保留项目维护的 development.md")
     .option("-j, --json", "输出 JSON")
     .action(async (opts: ContextInitOptions) => {
       await runContextPlanCommand("初始化", opts);
@@ -633,7 +658,7 @@ export function registerContextCommand(program: Command): void {
     .option("-p, --project", "从当前目录向上解析最近项目根（默认）")
     .option("--plan", "只输出计划（默认）")
     .option("--write", "写入 AGENTS.md managed block 和 .codex/context 文件")
-    .option("--force", "允许覆盖 .codex/context 下未带 managed marker 的已有文件")
+    .option("--force", "允许覆盖受管索引位置的已有文件；保留项目维护的 development.md")
     .option("-j, --json", "输出 JSON")
     .action(async (opts: ContextInitOptions) => {
       await runContextPlanCommand("更新", opts);
