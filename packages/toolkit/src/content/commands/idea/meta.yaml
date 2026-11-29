@@ -1,7 +1,7 @@
 kind: command
 name: idea
 title: 想法
-description: 将模糊的想法或需求细化为具体、可执行的技术方案，通过结构化提问帮你理清思路。
+description: 只有初步点子，需要探索产品方向、界定值得解决的问题或设计最小验证行动时使用。
 tier: recommended
 audience: default
 stability: stable

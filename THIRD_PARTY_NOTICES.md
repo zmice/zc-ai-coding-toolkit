@@ -8,7 +8,6 @@ commit `7829ffd90d973b6325f5f12f1b1226dcace74443`:
 
 - `packages/toolkit/src/content/skills/frontend-ui-engineering/assets/references/accessibility-checklist.md`
 - `packages/toolkit/src/content/skills/code-review-and-quality/assets/references/performance-checklist.md`
-- `packages/toolkit/src/content/skills/code-review-and-quality/assets/references/security-checklist.md`
 - `packages/toolkit/src/content/skills/security-and-hardening/assets/references/security-checklist.md`
 
 These files are distributed under the following license:

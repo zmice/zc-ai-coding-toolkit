@@ -1,6 +1,6 @@
 这是 `command:start` 之后的 **规格定义阶段入口**。
 
-当 `command:start` 判断任务需要先澄清需求、边界和成功标准时，就从这里接力到 `spec-driven-development`。
+已有功能方向、用户产物是正式规格时，调用 `skill:spec-driven-development`。若主要问题仍是做什么产品或优先解决谁的需求，先用 `command:product-analysis`。
 
 ## 当前阶段要做什么
 

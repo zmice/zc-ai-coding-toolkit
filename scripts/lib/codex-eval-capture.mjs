@@ -40,10 +40,11 @@ export async function createCodexCaptureSession(options) {
   const discoveredByCwd = new Map(), seenCwds = new Set(), seenOutputDirs = new Set(), seenThreads = new Set(), captures = [];
 
   const processTurnEvent = event => {
-    if (!active || event.params?.threadId !== active.threadId) return;
+    const turn = active?.turn;
+    if (!turn || turn.completed || active.stopReason || event.params?.threadId !== active.threadId) return;
     const eventTurnId = event.method === 'turn/completed' ? event.params.turn?.id : event.params.turnId;
-    if (!active.turnId) { active.early.push(event); return; }
-    if (eventTurnId !== active.turnId) return;
+    if (!turn.record.turnId) { turn.early.push(event); return; }
+    if (eventTurnId !== turn.record.turnId) return;
     if (event.method === 'item/started' && toolTypes.has(event.params.item?.type)) {
       active.toolCalls++;
       if (active.toolCalls >= maxToolCalls) transport.interrupt('maxToolCalls');
@@ -52,12 +53,33 @@ export async function createCodexCaptureSession(options) {
       active.usage = event.params.tokenUsage;
       if ((active.usage?.total?.totalTokens ?? 0) >= maxTokens) transport.interrupt('maxTokens');
     }
-    if (event.method === 'turn/completed') { active.completed = event.params.turn; active.finishTurn(); }
+    if (event.method === 'turn/completed') { turn.completed = event.params.turn; turn.finish(); }
   };
   const onNotification = (event, line) => {
     if (!active?.threadId || event.params?.threadId !== active.threadId) return;
     active.hostEvents.write(line + '\n');
     if (['item/started', 'thread/tokenUsage/updated', 'turn/completed'].includes(event.method)) processTurnEvent(event);
+  };
+  const captureTurn = async turnInput => {
+    const record = { turnId: null, turnInput, turnStatus: null };
+    const turn = { record, early: [], completed: null, finish: null };
+    const done = new Promise(resolveDone => { turn.finish = resolveDone; });
+    active.turn = turn;
+    active.receipt.turns.push(record);
+    try {
+      const started = await transport.rpc('turn/start', { threadId: active.threadId, input: turnInput, effort });
+      const turnId = started?.turn?.id;
+      if (typeof turnId !== 'string' || !turnId.trim()) throw new Error('turn/start omitted turn id');
+      if (active.receipt.turns.some(entry => entry.turnId === turnId)) throw new Error('turn/start reused turn id');
+      record.turnId = turnId;
+      for (const event of turn.early) processTurnEvent(event);
+      turn.early.length = 0;
+      await done;
+    } finally {
+      record.turnStatus = turn.completed?.status ?? null;
+      active.turn = null;
+    }
+    return record.turnStatus;
   };
   const open = async () => {
     if (transport) return;
@@ -65,7 +87,7 @@ export async function createCodexCaptureSession(options) {
     opening = (async () => {
       transport = startCodexAppServer({ binary, args: extraBinaryArgs, cwd: initialCwd, env, timeoutMs, maxOutputBytes, signal,
         onNotification, onStderr: chunk => active?.stderr.write(chunk),
-        onStop: reason => { failed = true; if (active) { active.stopReason = reason; active.finishTurn(); } } });
+        onStop: reason => { failed = true; if (active) { active.stopReason = reason; active.turn?.finish(); } } });
       const initialized = await transport.rpc('initialize', { clientInfo: { name: 'zc-skill-eval-capture', version: '1.0.0' }, capabilities: { experimentalApi: true } });
       if (resolve(initialized?.codexHome ?? '') !== resolve(home)) throw new Error(`unexpected codexHome: ${initialized?.codexHome}`);
       transport.notify({ method: 'initialized', params: {} });
@@ -83,13 +105,14 @@ export async function createCodexCaptureSession(options) {
     discoveredByCwd.set(cwd, skills);
     return skills;
   };
-  const capture = async ({ cwd = initialCwd, outputDir, input, skillName } = {}) => {
+  const capture = async ({ cwd = initialCwd, outputDir, input, followUpInput, skillName } = {}) => {
     if (closed || failed || busy || active || opening && !transport) throw new Error('capture session is closed, failed, or busy');
     busy = true;
     try {
     if (typeof cwd !== 'string' || !isAbsolute(cwd) || typeof outputDir !== 'string' || !isAbsolute(outputDir) ||
         !Array.isArray(input) || !input.length ||
-        !input.every(item => item?.type === 'text' && typeof item.text === 'string' || item?.type === 'skill' && typeof item.name === 'string' && isAbsolute(item.path))) {
+        !input.every(item => item?.type === 'text' && typeof item.text === 'string' || item?.type === 'skill' && typeof item.name === 'string' && isAbsolute(item.path)) ||
+        (followUpInput !== undefined && (typeof followUpInput !== 'string' || !followUpInput.trim()))) {
       throw new Error('invalid capture options');
     }
     const cwdKey = (await realpath(cwd)).toLowerCase(), outputKey = await canonicalFuturePath(outputDir);
@@ -107,13 +130,10 @@ export async function createCodexCaptureSession(options) {
     const streamErrors = [];
     const receipt = { status: 'inconclusive', reason: null, model, effort, permissionProfile, home, cwd, outputDir,
       requestedSkill: skillName ?? null, resolvedSkill: null, discoveredSkills: [], threadId: null, turnId: null,
-      turnInput: null, usage: null, toolCalls: 0, turnStatus: null, cleanupUnconfirmed: false, cleanupEvidence: null,
+      turnInput: null, turns: [], usage: null, toolCalls: 0, turnStatus: null, cleanupUnconfirmed: false, cleanupEvidence: null,
       cleanupScope: process.platform === 'win32' ? 'Windows process tree' : 'single process only; real study requires Windows',
       budgets: { timeoutMs, maxToolCalls, maxTokens, maxOutputBytes, enforcement: 'observed event limits; session-wide transport limits' } };
-    let finishTurn;
-    const turnDone = new Promise(resolveDone => { finishTurn = resolveDone; });
-    active = { hostEvents, stderr, receipt, early: [], threadId: null, turnId: null, toolCalls: 0,
-      usage: null, completed: null, stopReason: null, finishTurn };
+    active = { hostEvents, stderr, receipt, threadId: null, turn: null, toolCalls: 0, usage: null, stopReason: null };
     for (const [name, stream] of [['host-events', hostEvents], ['stderr', stderr]]) {
       stream.on('error', error => { streamErrors.push(`${name}: ${error.message}`); transport?.interrupt(`log write error: ${name}`); });
     }
@@ -140,21 +160,23 @@ export async function createCodexCaptureSession(options) {
       receipt.effectiveConfig = { cwd: response.cwd, model: response.model, reasoningEffort: response.reasoningEffort,
         approvalPolicy: response.approvalPolicy, activePermissionProfile: response.activePermissionProfile,
         runtimeWorkspaceRoots: response.runtimeWorkspaceRoots };
-      const started = await transport.rpc('turn/start', { threadId: active.threadId, input: turnInput, effort });
-      active.turnId = started?.turn?.id;
-      if (!active.turnId) throw new Error('turn/start omitted turn id');
-      receipt.turnId = active.turnId;
-      for (const event of active.early) processTurnEvent(event);
-      active.early.length = 0;
-      await turnDone;
-      receipt.turnStatus = active.completed?.status ?? null;
-      receipt.status = active.completed?.status === 'completed' && !active.stopReason ? 'pending-cleanup' : 'inconclusive';
-      receipt.reason = active.stopReason ?? (active.completed?.status === 'completed' ? null : `turn status: ${active.completed?.status ?? 'missing completion'}`);
+      const inputs = [turnInput];
+      if (followUpInput !== undefined) inputs.push([{ type: 'text', text: followUpInput, text_elements: [] }]);
+      for (const nextInput of inputs) {
+        if (active.stopReason || streamErrors.length || await captureTurn(nextInput) !== 'completed') break;
+      }
+      const finalTurnStatus = receipt.turns.at(-1)?.turnStatus;
+      if (receipt.turns.length === inputs.length && finalTurnStatus === 'completed' && !active.stopReason) {
+        receipt.status = 'pending-cleanup';
+      }
+      receipt.reason = active.stopReason ?? (finalTurnStatus === 'completed' ? null : `turn status: ${finalTurnStatus ?? 'missing completion'}`);
     } catch (error) {
       receipt.reason = error.message; receipt.status = 'inconclusive';
       if (transport && !transport.stopReason) transport.interrupt(`capture failed: ${error.message}`);
     }
     finally {
+      receipt.turnId = receipt.turns[0]?.turnId ?? null;
+      receipt.turnStatus = receipt.turns[0]?.turnStatus ?? null;
       receipt.usage = active.usage;
       receipt.toolCalls = active.toolCalls;
       if (streamErrors.length) { receipt.status = 'inconclusive'; receipt.reason = [receipt.reason, ...streamErrors].filter(Boolean).join('; '); }

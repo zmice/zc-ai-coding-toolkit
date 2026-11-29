@@ -123,6 +123,8 @@ describe("@zmice/platform-codex scaffold", () => {
     const standalone = createCodexGenerationPlan(manifest).artifacts.find((artifact) => artifact.path.endsWith("zc-code-reviewer.toml"))!;
     assert.match(standalone.content, /skill:<id>[\s\S]*zc-<id>/);
     const plugin = createCodexPluginGenerationPlan(manifest, { pluginName: "custom-toolkit" });
+    const entry = plugin.artifacts.find((artifact) => artifact.path === "skills/start/SKILL.md");
+    assert.ok(entry?.content.includes("直接调用 `$custom-toolkit:start`"));
     for (const suffix of ["agents/code-reviewer.md", "agents/zc-code-reviewer.toml"]) {
       const agent = plugin.artifacts.find((artifact) => artifact.path.endsWith(suffix))!;
       assert.match(agent.content, /skill:<id>[\s\S]*custom-toolkit:<id>/);
@@ -194,32 +196,38 @@ describe("@zmice/platform-codex scaffold", () => {
       generatedAt: "2026-06-12T00:00:00.000Z",
     });
 
-    assert.deepEqual(plan.artifacts.map((artifact) => artifact.relativePath), [
+    const byPath = new Map(plan.artifacts.map((artifact) => [artifact.relativePath, artifact.content]));
+    assert.deepEqual(new Set(byPath.keys()), new Set([
       "AGENTS.md",
       ".codex/context/project.md",
       ".codex/context/commands.md",
       ".codex/context/modules/README.md",
       ".codex/context/docs.md",
+      ".codex/context/development.md",
       ".codex/context/manifest.json",
-    ]);
-    assert.equal(plan.summary.creates, 5);
+    ]));
+    assert.equal(plan.summary.creates, 6);
     assert.equal(plan.summary.updates, 1);
     assert.equal(plan.initializedAt, "2026-06-12T00:00:00.000Z");
     assert.equal(plan.generatedAt, "2026-06-12T00:00:00.000Z");
-    assert.ok(plan.artifacts[0]?.content.includes("# Existing"));
-    assert.ok(plan.artifacts[0]?.content.includes("<!-- zc-context:init:start -->"));
-    assert.ok(plan.artifacts[0]?.content.includes("Demo service for testing project context generation."));
-    assert.ok(plan.artifacts[1]?.content.includes("<!-- zc-context:managed -->"));
-    assert.ok(plan.artifacts[1]?.content.includes("Initialized by `zc context init` at 2026-06-12T00:00:00.000Z."));
-    assert.ok(plan.artifacts[1]?.content.includes("Last refreshed at 2026-06-12T00:00:00.000Z."));
-    assert.ok(plan.artifacts[1]?.content.includes("## 项目速览"));
-    assert.ok(plan.artifacts[1]?.content.includes("`apps/web`：package: `@demo/web`"));
-    assert.ok(plan.artifacts[1]?.content.includes("`apps/web/dist`"));
-    assert.ok(plan.artifacts[1]?.content.includes("确认部署入口。"));
-    assert.ok(plan.artifacts[2]?.content.includes("`pnpm test`: `vitest run`"));
-    assert.ok(plan.artifacts[3]?.content.includes("Web application"));
-    assert.ok(plan.artifacts[4]?.content.includes("Documentation Index"));
-    assert.ok(plan.artifacts[4]?.content.includes("`docs/adr`"));
+    const agents = byPath.get("AGENTS.md")!;
+    const project = byPath.get(".codex/context/project.md")!;
+    const docs = byPath.get(".codex/context/docs.md")!;
+    assert.ok(agents.includes("# Existing"));
+    assert.ok(agents.includes("<!-- zc-context:init:start -->"));
+    assert.ok(agents.includes("Demo service for testing project context generation."));
+    assert.ok(agents.includes(".codex/context/development.md"));
+    assert.ok(project.includes("<!-- zc-context:managed -->"));
+    assert.ok(project.includes("Initialized by `zc context init` at 2026-06-12T00:00:00.000Z."));
+    assert.ok(project.includes("Last refreshed at 2026-06-12T00:00:00.000Z."));
+    assert.ok(project.includes("## 项目速览"));
+    assert.ok(project.includes("`apps/web`：package: `@demo/web`"));
+    assert.ok(project.includes("`apps/web/dist`"));
+    assert.ok(project.includes("确认部署入口。"));
+    assert.ok(byPath.get(".codex/context/commands.md")?.includes("`pnpm test`: `vitest run`"));
+    assert.ok(byPath.get(".codex/context/modules/README.md")?.includes("Web application"));
+    assert.ok(docs.includes("Documentation Index"));
+    assert.ok(docs.includes("`docs/adr`"));
   });
 
   it("keeps context init idempotent when managed files are unchanged", () => {
@@ -245,7 +253,7 @@ describe("@zmice/platform-codex scaffold", () => {
       generatedAt: firstPlan.generatedAt,
     });
 
-    assert.equal(secondPlan.summary.unchanged, 6);
+    assert.equal(secondPlan.summary.unchanged, 7);
     assert.equal(secondPlan.summary.creates, 0);
     assert.equal(secondPlan.summary.updates, 0);
     assert.equal(secondPlan.summary.conflicts, 0);
@@ -283,7 +291,7 @@ describe("@zmice/platform-codex scaffold", () => {
 
     assert.equal(secondPlan.initializedAt, "2026-06-12T00:00:00.000Z");
     assert.equal(secondPlan.generatedAt, "2026-06-12T00:00:00.000Z");
-    assert.equal(secondPlan.summary.unchanged, 6);
+    assert.equal(secondPlan.summary.unchanged, 7);
     assert.equal(secondPlan.summary.updates, 0);
   });
 
@@ -370,12 +378,12 @@ describe("@zmice/platform-codex scaffold", () => {
 
     assert.ok(npmCommands.includes("`npm test`: `vitest run`"));
     assert.ok(npmCommands.includes("`npm run build`: `tsc`"));
-    assert.ok(npmCommands.includes("`npm --prefix apps/cli test`"));
-    assert.ok(!npmCommands.includes("npm --dir apps/cli test"));
     assert.ok(yarnCommands.includes("`yarn build`: `tsc`"));
-    assert.ok(yarnCommands.includes("`yarn --cwd apps/cli test`"));
     assert.ok(unknownCommands.includes("`build`: `tsc`"));
-    assert.ok(unknownCommands.includes("进入 `apps/cli` 后按该包的 `test` script"));
+    for (const commands of [npmCommands, yarnCommands, unknownCommands]) {
+      assert.doesNotMatch(commands, /apps\/cli|packages\/toolkit/u);
+      assert.match(commands, /(?:单元|用例)[\s\S]*模块[\s\S]*全量/u);
+    }
   });
 
   it("marks unmanaged context files as conflicts unless force is set", () => {
@@ -545,7 +553,7 @@ describe("@zmice/platform-codex scaffold", () => {
       const slug = command.name!;
       const matches = plan.artifacts.filter((artifact) => artifact.path === `skills/${slug}/SKILL.md`);
       assert.equal(matches.length, 1);
-      assert.ok(matches[0]!.content.includes(`$${slug}`));
+      assert.ok(matches[0]!.content.includes(`直接调用 \`$zc-toolkit:${slug}\``));
       assert.ok(matches[0]!.content.includes(`zc:${slug}`));
       assert.ok(matches[0]!.content.includes(command.body!.trim()));
     }
@@ -606,10 +614,12 @@ describe("@zmice/platform-codex scaffold", () => {
     const apiSkill = plan.artifacts.find((artifact) => artifact.path === "skills/api/SKILL.md");
     const nativeAgent = plan.artifacts.find((artifact) => artifact.path === "agents/code-reviewer.md");
     assert.ok(startSkill?.content.includes('name: "start"'));
-    assert.ok(startSkill?.content.includes("$start"));
+    assert.ok(startSkill?.content.includes("直接调用 `$zc-toolkit:start`"));
     assert.ok(!startSkill?.content.includes("$zc-start"));
-    assert.ok(contextSkill?.content.includes("$context-init"));
-    assert.ok(apiSkill?.content.includes("$api"));
+    assert.ok(contextSkill?.content.includes("$zc-toolkit:context-init"));
+    assert.ok(apiSkill?.content.includes("$zc-toolkit:api"));
+    assert.match(apiSkill?.content ?? "", /按宿主发现名读取其 SKILL\.md 后执行/);
+    assert.doesNotMatch(apiSkill?.content ?? "", /如果需要更深的方法细节/);
     assert.ok(nativeAgent?.content.startsWith('---\nname: "code-reviewer"'));
     assert.ok(nativeAgent?.content.includes("Review code like an owner"));
     assert.ok(!nativeAgent?.content.includes("model:"));
@@ -775,8 +785,8 @@ describe("@zmice/platform-codex scaffold", () => {
     assert.ok(plan.artifacts[1]?.content.includes("专项入口（按需召回）"));
     assert.ok(!plan.artifacts[1]?.content.includes("$zc-start"));
     assert.ok(!plan.artifacts[1]?.content.includes("plugins/zc-toolkit/commands/"));
-    assert.ok(plan.artifacts[1]?.content.includes("plugins/zc-toolkit/skills/<command-or-skill>/SKILL.md"));
-    assert.ok(plan.artifacts[1]?.content.includes("plugins/zc-toolkit/agents/<agent>.md"));
+    assert.ok(plan.artifacts[1]?.content.includes("当前会话列出的技能路径"));
+    assert.doesNotMatch(plan.artifacts[1]?.content ?? "", /plugins\/zc-toolkit\/(?:skills|agents)\//);
     const repoStartSkill = plan.artifacts.find(
       (artifact) => artifact.path === "plugins/zc-toolkit/skills/start/SKILL.md",
     );
@@ -826,8 +836,8 @@ describe("@zmice/platform-codex scaffold", () => {
     assert.equal(plan.capability.skills?.relativeDir, ".codex/plugins/zc-toolkit/skills");
     assert.equal(plan.capability.agents?.relativeDir, ".codex/plugins/zc-toolkit/agents");
     assert.ok(!plan.artifacts[1]?.content.includes("~/.codex/plugins/zc-toolkit/commands/"));
-    assert.ok(plan.artifacts[1]?.content.includes("~/.codex/plugins/zc-toolkit/skills/<command-or-skill>/SKILL.md"));
-    assert.ok(plan.artifacts[1]?.content.includes("~/.codex/plugins/zc-toolkit/agents/<agent>.md"));
+    assert.ok(plan.artifacts[1]?.content.includes("当前会话列出的技能路径"));
+    assert.doesNotMatch(plan.artifacts[1]?.content ?? "", /~\/\.codex\/plugins\/zc-toolkit\//);
     assert.ok(plan.artifacts[1]?.content.includes("Codex 调用方式"));
     assert.ok(plan.artifacts[1]?.content.includes("每个 command 以同名 skill 提供"));
     assert.ok(plan.artifacts[1]?.content.includes("`$zc-toolkit:start`"));

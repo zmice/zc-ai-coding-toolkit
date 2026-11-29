@@ -1,7 +1,7 @@
 kind: command
 name: context-init
 title: 上下文初始化
-description: 初始化 Codex 项目上下文索引。用于在项目根生成薄入口和渐进式披露的 .codex/context 资料，让 AI 能快速理解项目并主动维护上下文。
+description: 首次接入 Codex 或项目约定变化时，初始化项目上下文索引，从现有模块归纳注释、接口文档、任务进度和测试约定，供后续开发持续维护。
 tier: recommended
 audience: default
 stability: evolving

@@ -1,7 +1,7 @@
 kind: command
 name: verify
 title: 验证
-description: 在声明工作完成之前运行验证命令确认实际状态，遵循“证据先于断言”铁律。
+description: 在声明工作完成、修复成立或结果通过前，按声明和风险核对当前验证证据。
 tier: core
 audience: default
 stability: stable

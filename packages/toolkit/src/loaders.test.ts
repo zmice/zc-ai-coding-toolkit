@@ -282,6 +282,19 @@ describe("loadToolkitAssetUnit", () => {
     assert.match(interfaceChecklist, /动态 viewport/);
   });
 
+  it("routes a security review to the skill that ships the checklist", async () => {
+    const skillRoot = join(resolveToolkitContentRoot(), "skills");
+    const [review, security] = await Promise.all([
+      loadToolkitAssetUnit(join(skillRoot, "code-review-and-quality")),
+      loadToolkitAssetUnit(join(skillRoot, "security-and-hardening")),
+    ]);
+    const checklist = "assets/references/security-checklist.md";
+    assert.match(review.body, /skill:security-and-hardening/);
+    assert.ok(review.meta.suggests?.includes(security.id));
+    assert.ok(!review.attachments.some((file) => file.relativePath === checklist));
+    assert.ok(security.attachments.some((file) => file.relativePath === checklist));
+  });
+
   it("ships the upstream license beside every copied agent-skills checklist", async () => {
     const contentRoot = resolveToolkitContentRoot();
 

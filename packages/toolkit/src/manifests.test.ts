@@ -274,7 +274,13 @@ describe("loadToolkitManifest", () => {
       codexLifecycle?.contents ?? "",
       /fork_turns[\s\S]*available child slots[\s\S]*controller/
     );
-    assert.match(codexLifecycle?.contents ?? "", /canonical 角色不固定 model[\s\S]*由宿主继承/);
+    const routing = manifest.byId["skill:parallel-agent-dispatch"]?.attachments.find(
+      (attachment) => attachment.relativePath === "assets/references/agent-opportunity-contract.md"
+    )?.contents ?? "";
+    assert.match(routing, /窄范围[\s\S]*常规实现[\s\S]*复杂/);
+    assert.match(routing, /requested_model[\s\S]*effective_model/);
+    assert.doesNotMatch(routing, /派发时默认省略模型覆盖/);
+    assert.match(codexLifecycle?.contents ?? "", /spawn_agent[\s\S]*`model`[\s\S]*`reasoning_effort`[\s\S]*fork_turns="none"/);
     assert.match(codexLifecycle?.contents ?? "", /权限继承父会话[\s\S]*不建立独立权限边界/);
     assert.doesNotMatch(codexLifecycle?.contents ?? "", /meta\.yaml.*model 与 reasoning effort 的唯一事实源/);
     const subagentSkill = manifest.byId["skill:subagent-driven-development"];

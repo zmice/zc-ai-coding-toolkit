@@ -37,6 +37,16 @@ zc platform plugin codex --status
 zc platform plugin codex --upgrade
 ```
 
+如果插件已经升级，旧全局 `AGENTS.md` 仍可能把 skill 指向 `~/.codex/plugins/zc-toolkit`。普通 `--status --json` 返回 `activePlugin` 和 `globalEntry`，组合 `--status --with-agents --json` 同样返回 `globalEntry`。对比活动插件版本、安装路径、marketplace 来源与入口的 `targetVersion`、`targetPath`。证据不足时 `drift` 为 `null`。
+
+```bash
+zc platform plugin codex --repair-entry --plan --json
+zc platform plugin codex --repair-entry --json
+zc platform plugin codex --status --with-agents --json
+```
+
+显式迁移识别 0.5.0 生成的全局入口，将旧路径与调用名更新为当前会话发现的 `$zc-toolkit:<skill>`。预览只读取状态。执行时保留手写段落、编码和换行，原文件保存在入口同目录的 `AGENTS.md.zc-backup-*`。模板无法识别或活动插件路径、版本和启用状态缺少证据时，命令报告 `blocked`。重开 Codex 会话后可从 `$zc-toolkit:start` 验证宿主发现结果。
+
 `--upgrade` 先用 `codex plugin list --marketplace zc-toolkit --json` 检查目标插件启用状态，避免无 scope 查询触发远端全局目录；已配置的旧版本地来源仍可见。目标安装记录不可见、插件为 disabled 或启用状态未知时停止，避免重新安装时意外启用。随后识别已配置 marketplace：Git 来源先执行 `codex plugin marketplace upgrade`，再执行 `codex plugin add` 安装当前快照；只有预检仍能确认目标启用时，才补注册缺失来源；首次安装使用 `--install`；旧版 Desktop / 本地来源会事务式迁移到 Git marketplace，迁移失败时恢复原来源和旧插件。最后重新读取 installed/available 状态。`--status --json` 的 `installed`、`enabled` 可为 true、false 或 `unknown`；`updateStatus` 为 `up-to-date`、`update-available`、`installed-newer`、`unknown`、`not-installed`，`reason` 给出机器可读原因。版本相同视为匹配；版本不同时，只有双方都是三段数字稳定版本才比较方向：候选版本更高为 `update-available`，已安装版本更高为 `installed-newer`；预发布或 tag 等不可比较版本为 `unknown`，原因是 `versions-not-comparable`。`available: []` 只表示没有可比较的版本，不能证明已是最新。`zc` 按操作探测当前 Codex CLI 命令：旧版注册时兼容 `codex marketplace add`，缺失其他命令时会报错。
 
 插件记录按完整 `pluginId` 定位；同名但属于其他 marketplace 的记录不视为目标。已安装记录重复或缺少来源身份时以 `ambiguous-plugin-identity` 停止；可用目录记录重复或缺少来源身份时仅使候选版本变为 unknown，不抹去已确认的本地安装。官方 Codex CLI 子进程按操作设置时间与输出上限：查询默认 15 秒 / 8 MiB，安装与升级等变更默认 300 秒 / 16 MiB；超限时只尝试清理本次启动的进程树，并报告清理结果。候选版本更高时 `updatePending=true`；`--with-agents` 的 `overallStatus=update-pending` 表示插件更新仍待应用，不能当作 `complete`。companion 和 standalone agent 写入发生普通异常时，会恢复本次全部受管 artifacts 与 receipt；`--prune` 中的受管过期文件也纳入恢复范围。插件 lifecycle 与 companion 同步是两个事务边界，静态状态不代表新会话已应用。
@@ -331,7 +341,9 @@ zc context doctor --json
 zc context init --dir /path/to/project --write
 ```
 
-它会维护项目根 `AGENTS.md` 的受管上下文块，并生成 `.codex/context/project.md`、`.codex/context/commands.md`、`.codex/context/modules/README.md`、`.codex/context/docs.md` 和 `.codex/context/manifest.json`。这些文件用于渐进式披露项目上下文，不替代当前任务的源码阅读，也不写用户级 `~/.codex` 配置。
+它会维护项目根 `AGENTS.md` 的受管上下文块，并生成项目、命令、模块、文档索引及 `.codex/context/manifest.json`。CLI 采集已有模块、构建文件、scripts 和文档路径。使用初始化技能时，AI 进一步抽查实现、接口和测试，将核实的模块约定链接或写入 `.codex/context/development.md`。
+
+`development.md` 由项目维护。首次写入或旧项目升级时，CLI 只创建缺失的文件；后续 `update --write` 和 `--force` 都保留已有内容。模块进度回填到项目选定的任务载体，稳定的规范和文档入口变化时同步更新。doctor 的 `fresh` 表示生成索引一致，文中约定是否仍适用由维护者对照源码、文档和实际验证结果确认。
 
 `context doctor` 是只读健康检查；发现缺失、过期或冲突时返回非零 exit code，便于在长任务和多 agent fan-in 前做上下文门禁。
 

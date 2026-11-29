@@ -9,6 +9,8 @@
 
 它把一套可治理的 `commands / skills / agents` 内容系统、统一入口 CLI `zc`、以及不同 AI 平台的原生安装适配收在一个仓库里。目标不是堆 prompt，而是把 **任务入口、固定 workflow、平台安装、更新与状态检查** 做成可维护、可发布、可扩展的产品。
 
+插件当前重点维护 **Codex 和 ChatGPT**。下方快速安装步骤适用于 Codex。
+
 当前对外主产品只有：
 
 - `@zmice/zc`

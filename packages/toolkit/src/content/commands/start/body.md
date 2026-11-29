@@ -26,8 +26,8 @@
 
 多个信号同时出现时，以用户当前交付目标为准：
 
-1. 显式 review findings：进入 `review-closure`；要求修复反馈时用 `review-response-and-resolution`。
-2. CI 失败、错误日志或可复现异常：进入 `bugfix`。
+1. 以用户要的产物定范围。附日志但只要交接文档，进入 `command:doc`；只审指定 diff，进入 `command:quality-review`。已收到具体审查意见，要复核或落实时用 `skill:review-response-and-resolution`，按用户授权决定是否修改。
+2. 用户要定位或修复 CI 失败、错误日志对应的故障或可复现异常时，进入 `bugfix`。
 3. 上游更新、依赖升级或陌生能力吸收：先 `investigation` 获取当前证据，再决定内容或实现改动。
 4. 文档误导：仅文案进入 `docs-release`；暴露实现不一致则先 `bugfix`。
 5. 新功能：目标与验收明确才进入 `full-delivery`；否则先 `product-analysis`。
@@ -36,7 +36,7 @@
 
 ### 阶段内切入
 
-- `product-analysis`：探索用 `idea` / `brainstorming-and-design`；规格用 `spec`；评审用 `plan-review`。
+- `product-analysis`：点子发散用 `idea`，范围与验收由产品分析收敛。有具体设计取舍用 `brainstorming-and-design`；要把已定方向写成规格用 `spec`；评审已有产物用 `plan-review`。
 - `full-delivery`：已有 spec 用 `task-plan`；已有可执行 plan 用 `build`；待审查用 `quality-review`；待验证用 `verify`。
 - `review-closure`：反馈修复用 `review-response-and-resolution`，保留 finding 与回归证据。
 - `docs-release`：发布准备可用 `ship`，发布动作按已有授权边界执行。
@@ -75,6 +75,7 @@ agent_opportunity:
 - dispatch_now: yes | no
 - dispatch_evidence:
 - agents:
+- model_selection: 每个子任务的模型、推理强度与依据，使用宿主默认值时说明原因
 - ownership:
 - fan-in:
 - loop_budget: 轮数与 stop condition

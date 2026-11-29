@@ -55,3 +55,7 @@ Current sources:
 - Delivered: generate plugin agents and commands, retain deterministic plugin manifests, and keep receipt-backed TOML companion agents for direct-install compatibility.
 - Current: treat official Codex Subagents documentation and the installed runtime as the active multi-agent alignment baseline.
 - Next: align custom-agent configuration, native orchestration policy, and lifecycle smoke tests before expanding the role catalog.
+
+## 2026-11-29 观察范围
+
+在 `981b02c0` 发现登记范围以外的官方完成清单样例。登记这一份文件以跟踪产物摘要、生产者版本及验证范围的表达方式。本轮只观察格式。[清单样例](https://github.com/openai/plugins/blob/981b02c0/plugins/codex-security/examples/completed-scan/scan-manifest.json)

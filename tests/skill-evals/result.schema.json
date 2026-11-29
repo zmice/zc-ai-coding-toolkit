@@ -18,6 +18,7 @@
     "status": {"type":["string","null"]},
     "eventStream": {"type":["string","null"]},
     "events": {"type":["array","null"],"items":{"type":"object"}},
+    "timeline": {"type":"array","minItems":2,"items":{"$ref":"#/$defs/timelineEvent"}},
     "fileDiff": {"type":["array","null"],"items":{"type":"object","required":["path","status"],"properties":{"path":{"type":"string"},"status":{"type":"string"}}}},
     "elapsedMs": {"type":["number","null"]},
     "turns": {"type":["integer","null"]},
@@ -31,6 +32,25 @@
   },
   "$defs": {
     "hash": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "nonemptyString": {"type":"string","pattern":"\\S"},
+    "timelineEvent": {
+      "type":"object",
+      "required":["type","threadId","turnId","artifactHash"],
+      "properties":{
+        "threadId":{"$ref":"#/$defs/nonemptyString"},
+        "turnId":{"$ref":"#/$defs/nonemptyString"},
+        "artifactHash":{"$ref":"#/$defs/hash"}
+      },
+      "oneOf":[
+        {"properties":{"type":{"const":"turn_started"},"inputHash":{"$ref":"#/$defs/hash"},"skillInputs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/nonemptyString"}}},"required":["inputHash"]},
+        {"properties":{"type":{"const":"turn_completed"}}},
+        {"properties":{"type":{"const":"skill_loaded"},"skill":{"$ref":"#/$defs/nonemptyString"}},"required":["skill"]},
+        {"properties":{"type":{"enum":["file_read","file_write"]},"path":{"$ref":"#/$defs/nonemptyString"}},"required":["path"]},
+        {"properties":{"type":{"const":"check"},"checkHash":{"$ref":"#/$defs/hash"},"exitCode":{"type":"integer","minimum":0}},"required":["checkHash","exitCode"]},
+        {"properties":{"type":{"const":"finding"},"path":{"$ref":"#/$defs/nonemptyString"},"key":{"$ref":"#/$defs/nonemptyString"}},"required":["path","key"]}
+      ],
+      "unevaluatedProperties":false
+    },
     "layer": {"type":"object","required":["status","reasons"],"properties":{"status":{"enum":["pass","fail","inconclusive"]},"reasons":{"type":"array","items":{"type":"string"}}}}
   }
 }

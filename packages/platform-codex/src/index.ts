@@ -291,6 +291,7 @@ ${renderCommandEntryList(workflow, naming)}
 ### 专项入口（按需召回）
 
 阶段、专项、治理与防护能力按任务需要读取下方 skills 目录中的对应 SKILL.md；入口摘要不重复展开全部描述。已授权范围内持续执行，遇到授权缺失或关键决策时再暂停。
+新建子智能体时按每项任务的难度、风险和可验证性选择模型与推理强度，在派发调用中传入宿主支持的参数。角色固定值和完整历史限制按 parallel-agent-dispatch 的原生派发说明处理。
 `;
 }
 
@@ -372,8 +373,6 @@ function renderPluginCompanionAgentsFile(options: {
   readonly assets: readonly ToolkitAssetLike[];
   readonly pluginName: string;
   readonly displayEntryFile: string;
-  readonly displayPluginSkillsDir: string;
-  readonly displayPluginAgentsDir: string;
 }): string {
   const commandAssets = options.assets.filter((asset) => asset.kind === "command");
   const skillCount = options.assets.filter((asset) => asset.kind === "skill").length;
@@ -393,7 +392,7 @@ function renderPluginCompanionAgentsFile(options: {
 
 这是 \`${options.pluginName}\` Codex 插件的薄入口文件。
 
-它负责保留插件安装后的全局 / 项目级默认规则，并指向插件内 skill。详细方法不写在这里，完整内容都在 \`${options.displayPluginSkillsDir}/<skill>/SKILL.md\`。
+使用 Codex 当前会话列出的技能路径读取对应 SKILL.md。插件入口使用 \`$${options.pluginName}:start\`。
 
 ## 全局规则
 
@@ -418,8 +417,8 @@ ${compatibilityExamples}
 
 ## 详细内容在哪里
 
-- 插件 skills：\`${options.displayPluginSkillsDir}/<command-or-skill>/SKILL.md\`
-- 插件 agents：\`${options.displayPluginAgentsDir}/<agent>.md\`
+- 插件 skills：按当前宿主发现名 \`${options.pluginName}:<skill>\` 查找技能文件。
+- 插件 agents：派发前核对当前宿主实际列出的角色。
 - 当前入口文件：\`${options.displayEntryFile}\`
 
 ## 已安装能力
@@ -542,9 +541,8 @@ function renderTomlScalar(value: string): string {
   return JSON.stringify(value);
 }
 
-function renderCodexCommandAliasBody(asset: ToolkitAssetLike, naming: SkillNaming): string {
+function renderCodexCommandAliasBody(asset: ToolkitAssetLike, naming: SkillNaming, invocationName: string): string {
   const commandName = toCodexSkillSlug(asset);
-  const invocationName = `${naming.prefix}${commandName}`;
   const title = naming.prefix.length > 0 ? `zc:${commandName}` : commandName;
   const compatibilityLine = naming.prefix.length > 0
     ? `- 它对应统一命令语义 \`zc:${commandName}\``
@@ -558,7 +556,7 @@ function renderCodexCommandAliasBody(asset: ToolkitAssetLike, naming: SkillNamin
 
 - 在 Codex 中直接调用 \`$${invocationName}\`
 ${compatibilityLine}
-- 如果需要更深的方法细节，再继续调用相关专题 skill
+- 正文指定当前步骤使用某个 skill 时，按宿主发现名读取其 SKILL.md 后执行；可选参考按需读取。
 
 ${(asset.body ?? `# ${describeAsset(asset)}\n`).trim()}
 `;
@@ -714,6 +712,7 @@ function renderCodexCommandAliasArtifacts(
   assets: readonly ToolkitAssetLike[],
   layout: ScopeLayout,
   naming: SkillNaming = namespacedSkillNaming,
+  mentionNaming: SkillNaming = naming,
 ): readonly PlatformArtifact[] {
   return assets.flatMap((asset) => {
     const directory = toCodexSkillDirectory(asset, layout, naming);
@@ -724,7 +723,7 @@ function renderCodexCommandAliasArtifacts(
         asset,
         name: toCodexSkillName(asset, naming),
         description: asset.summary ?? describeAsset(asset),
-        body: renderCodexCommandAliasBody(asset, naming),
+        body: renderCodexCommandAliasBody(asset, naming, toCodexSkillName(asset, mentionNaming)),
       }),
       ...createAttachmentArtifacts({ directory, asset }),
     ];
@@ -824,7 +823,7 @@ export function createCodexPluginGenerationPlan(
         path: "plugin.json",
         content: renderPluginManifest({ name: pluginName, version: pluginVersion, portable: true }),
       }] : []),
-      ...renderCodexCommandAliasArtifacts(commandAssets, layout, pluginSkillNaming),
+      ...renderCodexCommandAliasArtifacts(commandAssets, layout, pluginSkillNaming, createPluginMentionNaming(pluginName)),
       ...renderCodexSkillArtifacts(skillAssets, layout, pluginSkillNaming),
       ...renderCodexPluginAgentArtifacts(agentAssets, pluginName),
       ...renderCodexCompanionAgentArtifacts(agentAssets, {
@@ -855,12 +854,6 @@ export function createCodexMarketplaceGenerationPlan(
   const displayEntryFile = marketplaceScope === "global"
     ? "~/.codex/AGENTS.md"
     : templateFiles.agents;
-  const displayPluginSkillsDir = marketplaceScope === "global"
-    ? `~/.codex/plugins/${pluginName}/skills`
-    : `${pluginRoot}/skills`;
-  const displayPluginAgentsDir = marketplaceScope === "global"
-    ? `~/.codex/plugins/${pluginName}/agents`
-    : `${pluginRoot}/agents`;
 
   return attachPlanMetadata({
     ...pluginPlan,
@@ -896,8 +889,6 @@ export function createCodexMarketplaceGenerationPlan(
           assets: pluginPlan.matchedAssets,
           pluginName,
           displayEntryFile,
-          displayPluginSkillsDir,
-          displayPluginAgentsDir,
         }),
       },
       ...pluginPlan.artifacts.map((artifact) => ({

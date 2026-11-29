@@ -138,6 +138,7 @@ upstreams:
       - README.md
       - .agents/plugins
       - plugins/plugin-eval
+      - plugins/codex-security/examples/completed-scan/scan-manifest.json
       - plugins/superpowers
       - plugins/figma/agents
       - plugins/figma/commands

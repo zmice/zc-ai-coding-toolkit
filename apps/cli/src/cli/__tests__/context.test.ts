@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProgram } from "../index.js";
 
+const developmentPath = ".codex/context/development.md";
+
 async function runCli(args: string[]): Promise<{ stdout: string; stderr: string }> {
   const stdoutLines: string[] = [];
   const stderrLines: string[] = [];
@@ -82,6 +84,8 @@ describe("context CLI", () => {
     expect(payload.artifacts.map((artifact) => artifact.relativePath)).toContain("AGENTS.md");
     expect(payload.artifacts.map((artifact) => artifact.relativePath)).toContain(".codex/context/project.md");
     expect(payload.artifacts.map((artifact) => artifact.relativePath)).toContain(".codex/context/docs.md");
+    expect(payload.artifacts.map((artifact) => artifact.relativePath)).toContain(developmentPath);
+    await expect(stat(join(root, developmentPath))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(join(root, ".codex/context/project.md"), "utf8")).rejects.toThrow();
   });
 
@@ -103,6 +107,8 @@ describe("context CLI", () => {
     expect(manifest.sourcePaths).toEqual([]);
     expect(projectContext).toContain("未记录可验证的源码或项目说明文件");
     expect(projectContext).not.toContain("`package.json`");
+    const commands = payload.artifacts.find((artifact) => artifact.relativePath === ".codex/context/commands.md")!.content;
+    expect(commands).not.toMatch(/apps\/cli|packages\/toolkit|pnpm verify/u);
   });
 
   it("writes managed project context files and preserves existing AGENTS.md content", async () => {
@@ -125,6 +131,9 @@ describe("context CLI", () => {
     expect(agents).toContain("# Existing Rules");
     expect(agents).toContain("<!-- zc-context:init:start -->");
     expect(agents).toContain("`.codex/context/project.md`");
+    expect(agents).toContain(developmentPath);
+    const development = await readFile(join(root, developmentPath), "utf8");
+    expect(development.trim().length).toBeGreaterThan(0);
 
     const projectContext = await readFile(join(root, ".codex/context/project.md"), "utf8");
     expect(projectContext).toContain("<!-- zc-context:managed -->");
@@ -135,11 +144,38 @@ describe("context CLI", () => {
 
     const commandsContext = await readFile(join(root, ".codex/context/commands.md"), "utf8");
     expect(commandsContext).toContain("`pnpm test`: `vitest run`");
+    expect(commandsContext).not.toMatch(/apps\/cli|packages\/toolkit/u);
 
     const docsContext = await readFile(join(root, ".codex/context/docs.md"), "utf8");
     expect(docsContext).toContain("Documentation Index");
     expect(docsContext).toContain("docs_required: no | context-only | decision-note | architecture-doc | release-doc");
     expect(docsContext).toContain("`README.md`");
+  });
+
+  it("indexes sibling Java and Web modules and the Web module's declared test script", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zc-context-mixed-"));
+    await mkdir(join(root, "service"));
+    await mkdir(join(root, "web"));
+    await mkdir(join(root, "docs/contracts"), { recursive: true });
+    await writeFile(join(root, "service/pom.xml"), "<project><artifactId>orders</artifactId></project>\n");
+    await writeFile(join(root, "web/package.json"), JSON.stringify({
+      name: "@demo/web",
+      scripts: { "test:unit": "vitest run src/orders" },
+    }));
+
+    const result = await runCli(["context", "init", "--dir", root, "--write", "--json"]);
+    expect(result.stderr).toBe("");
+    const project = await readFile(join(root, ".codex/context/project.md"), "utf8");
+    expect(project).toContain("`service/pom.xml`");
+    expect(project).toContain("`web/package.json`");
+    const docs = await readFile(join(root, ".codex/context/docs.md"), "utf8");
+    expect(docs).toContain("`docs/contracts`");
+    const modules = await readFile(join(root, ".codex/context/modules/README.md"), "utf8");
+    expect(modules).toContain("`service`");
+    expect(modules).toContain("`web`");
+    const commands = await readFile(join(root, ".codex/context/commands.md"), "utf8");
+    expect(commands).toMatch(/`web`[^\n]*`test:unit`/u);
+    expect(commands).not.toMatch(/apps\/cli|packages\/toolkit|pnpm verify|mvnw|gradlew/u);
   });
 
   it("does not create the legacy .zc directory during context init", async () => {
@@ -163,7 +199,7 @@ describe("context CLI", () => {
     expect(payload.summary).toEqual({
       creates: 0,
       updates: 0,
-      unchanged: 6,
+      unchanged: 7,
       conflicts: 0,
     });
   });
@@ -201,6 +237,51 @@ describe("context CLI", () => {
     expect(commandsContext).toContain("`pnpm check`: `tsc --noEmit`");
   });
 
+  it("preserves pre-existing development guidance and subsequent edits during forced updates", async () => {
+    const root = await createTempProject();
+    const path = join(root, developmentPath);
+    const initial = "# 团队约定\r\n\r\n优先运行订单模块测试。\r\n";
+    await mkdir(join(root, ".codex/context"), { recursive: true });
+    await writeFile(path, initial);
+
+    const init = await runCli(["context", "init", "--dir", root, "--write", "--json"]);
+    expect(init.stderr).toBe("");
+    expect(JSON.parse(init.stdout).summary.conflicts).toBe(0);
+    expect(await readFile(path, "utf8")).toBe(initial);
+
+    const edited = initial + "运行集成测试前启动本地数据库。";
+    await writeFile(path, edited);
+    const doctor = await runCli(["context", "doctor", "--dir", root, "--json"]);
+    expect(JSON.parse(doctor.stdout)).toMatchObject({ status: "fresh", issues: [] });
+    const update = await runCli(["context", "update", "--dir", root, "--force", "--write", "--json"]);
+    expect(update.stderr).toBe("");
+    expect(JSON.parse(update.stdout).summary).toMatchObject({ unchanged: 7, updates: 0, conflicts: 0 });
+    expect(await readFile(path, "utf8")).toBe(edited);
+  });
+
+  it("upgrades a six-file project context and keeps the next update idempotent", async () => {
+    const root = await createTempProject();
+    const previousPaths = ["AGENTS.md", ".codex/context/project.md", ".codex/context/commands.md",
+      ".codex/context/modules/README.md", ".codex/context/docs.md", ".codex/context/manifest.json"];
+    await mkdir(join(root, ".codex/context/modules"), { recursive: true });
+    await writeFile(join(root, "AGENTS.md"), "# Existing\n\n<!-- zc-context:init:start -->\nOld index\n<!-- zc-context:init:end -->\n");
+    for (const relativePath of previousPaths.slice(1, -1)) {
+      await writeFile(join(root, relativePath), "<!-- zc-context:managed -->\nOld index\n");
+    }
+    const initializedAt = "2026-06-12T00:00:00.000Z";
+    await writeFile(join(root, ".codex/context/manifest.json"), JSON.stringify({
+      version: 1, generator: "zc context init", initializedAt, generatedAt: initializedAt, artifacts: previousPaths,
+    }));
+
+    const update = await runCli(["context", "update", "--dir", root, "--write", "--json"]);
+    expect(update.stderr).toBe("");
+    expect(JSON.parse(update.stdout)).toMatchObject({ initializedAt, summary: { creates: 1, conflicts: 0 } });
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toContain(developmentPath);
+    expect((await readFile(join(root, developmentPath), "utf8")).trim().length).toBeGreaterThan(0);
+    const repeat = await runCli(["context", "update", "--dir", root, "--json"]);
+    expect(JSON.parse(repeat.stdout).summary).toEqual({ unchanged: 7, creates: 0, updates: 0, conflicts: 0 });
+  });
+
   it("context doctor reports fresh context without writing files", async () => {
     const root = await createTempProject();
 
@@ -217,7 +298,7 @@ describe("context CLI", () => {
     expect(payload.summary).toEqual({
       creates: 0,
       updates: 0,
-      unchanged: 6,
+      unchanged: 7,
       conflicts: 0,
     });
     expect(payload.issues).toEqual([]);
@@ -293,7 +374,7 @@ describe("context CLI", () => {
     });
     expect(unchangedPayload.initializedAt).toBe("2026-06-12T00:00:00.000Z");
     expect(unchangedPayload.generatedAt).toBe("2026-06-12T00:00:00.000Z");
-    expect(unchangedPayload.summary).toMatchObject({ unchanged: 6, updates: 0 });
+    expect(unchangedPayload.summary).toMatchObject({ unchanged: 7, updates: 0 });
     expect(refreshedPayload.initializedAt).toBe("2026-06-12T00:00:00.000Z");
     expect(refreshedPayload.generatedAt).toBe("2026-06-12T02:00:00.000Z");
     expect(refreshedPayload.summary.updates).toBeGreaterThan(0);

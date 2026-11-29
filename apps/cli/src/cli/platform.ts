@@ -76,6 +76,7 @@ import {
 } from "../utils/codex-agent-companion.js";
 import { withCodexAgentConfigReceiptRollback, withCodexTargetLock } from "../utils/codex-agent-config-transaction.js";
 import { withCodexPluginUninstallRollback } from "../utils/codex-plugin-uninstall-transaction.js";
+import { inspectCodexGlobalEntry, repairCodexGlobalEntry, type GlobalEntryStatus } from "../utils/codex-global-entry.js";
 import {
   QwenOfficialCliUnavailableError,
   installQwenExtensionFromOfficialRepoWithCli,
@@ -130,6 +131,7 @@ type PlatformPluginOpts = PlatformTargetSelectorOpts & {
   uninstall?: boolean;
   includeAgents?: boolean;
   withAgents?: boolean;
+  repairEntry?: boolean;
 };
 type PlatformAgentsOpts = PlatformTargetSelectorOpts & {
   plan?: boolean;
@@ -1561,13 +1563,14 @@ function assertCodexGitMarketplaceOptions(opts: PlatformPluginOpts): void {
     opts.upgrade,
     opts.status,
     opts.uninstall,
+    opts.repairEntry,
   ].filter(Boolean).length;
 
   if (lifecycleOperations > 1) {
     throw new Error("Codex plugin Git marketplace 模式一次只能选择一个 lifecycle 操作。");
   }
 
-  if (opts.ref && (opts.upgrade || opts.status || opts.uninstall)) {
+  if (opts.ref && (opts.upgrade || opts.status || opts.uninstall || opts.repairEntry)) {
     throw new Error("`--ref` 只适用于 marketplace 注册或插件安装。");
   }
 
@@ -1680,6 +1683,7 @@ async function detectCodexPluginCliCapability(operation: CodexPluginGitOperation
 type CodexPluginGitOperation = "register" | "install" | "upgrade" | "status" | "uninstall";
 
 interface CodexPluginLifecycleResult {
+  readonly globalEntry: GlobalEntryStatus | null;
   readonly operation: CodexPluginGitOperation;
   readonly executed: boolean;
   readonly payload: Record<string, unknown>;
@@ -2125,6 +2129,28 @@ async function runCodexMarketplaceGitMode(
   const enabled: boolean | "unknown" = installedPlugin && typeof installedPlugin.enabled === "boolean"
     ? installedPlugin.enabled
     : installed === false ? false : "unknown";
+  let marketplaceSource = installedPlugin?.marketplaceSource ?? null;
+  if (operation === "status" && !marketplaceSource && installedPlugin?.marketplaceName === codexMarketplacePluginName) {
+    // A Git marketplace can expose its checked-out plugin as a local source.
+    try {
+      const list = await runCodexCliCommand(marketplaceListArgs, { allowFailure: true });
+      if (list.code === 0) {
+        const records = parseCodexMarketplaceList(list).marketplaces as unknown[];
+        const matches = records.filter((item) => isUnknownRecord(item) && item.name === codexMarketplacePluginName);
+        if (matches.length === 1 && isUnknownRecord(matches[0])) marketplaceSource = matches[0].marketplaceSource ?? null;
+      }
+    } catch { /* Preserve local installation evidence when the marketplace origin is unknown. */ }
+  }
+  const activePlugin = {
+    path: installedPluginPath,
+    version: installedVersion,
+    enabled,
+    source: installedPlugin?.source ?? null,
+    marketplaceSource,
+  };
+  const globalEntry = operation === "status" && hasStatusEvidence
+    ? await inspectCodexGlobalEntry(await codexGlobalEntryRoot(), legacyGlobalEntryPluginRoot(), activePlugin)
+    : null;
   const updateStatus = installed === false ? "not-installed"
     : versionOrder === null ? "unknown"
       : versionOrder === 0 ? "up-to-date"
@@ -2165,6 +2191,7 @@ async function runCodexMarketplaceGitMode(
     cliMode: cliCapability?.mode ?? null,
     cliVersion: cliCapability?.version ?? null,
     installedPluginPath,
+    ...(globalEntry ? { activePlugin, globalEntry } : {}),
     installed,
     enabled,
     installedVersion,
@@ -2185,7 +2212,9 @@ async function runCodexMarketplaceGitMode(
   };
   const text = [
     `Codex Git marketplace：${operationLabel[operation]}${executed ? "完成" : "计划"}`,
-    `来源：${sanitizeCommandText(source)}`,
+    ...(operation === "status" && executed
+      ? [`活动 marketplace 来源：${JSON.stringify(marketplaceSource) ?? "unknown"}`]
+      : [`来源：${sanitizeCommandText(source)}`]),
     ...(opts.ref ? [`Ref：${sanitizeCommandText(opts.ref)}`] : []),
     ...plannedCommands.map((command) => `- ${command}`),
     ...(cliCapability
@@ -2194,6 +2223,7 @@ async function runCodexMarketplaceGitMode(
     ...(hasStatusEvidence
       ? [`插件安装：${installed}；启用：${enabled}；更新：${updateStatus}（${reason}）`]
       : []),
+    ...(globalEntry ? [formatGlobalEntry(globalEntry, installedVersion, installedPluginPath)] : []),
     ...nextSteps.map((step) => `下一步：${step}`),
   ].join("\n");
 
@@ -2202,6 +2232,7 @@ async function runCodexMarketplaceGitMode(
   }
 
   return {
+    globalEntry,
     operation,
     executed,
     payload,
@@ -2211,6 +2242,24 @@ async function runCodexMarketplaceGitMode(
     availableVersion,
     updatePending,
   };
+}
+
+async function codexGlobalEntryRoot(): Promise<string> {
+  return process.env.CODEX_HOME ? resolve(process.env.CODEX_HOME)
+    : (await resolveInstallTarget("codex", { cwd: process.cwd(), global: true })).root;
+}
+
+function legacyGlobalEntryPluginRoot(): string {
+  return join(homedir(), ".codex", "plugins", "zc-toolkit");
+}
+
+function formatGlobalEntry(entry: GlobalEntryStatus, version: string | null, path: string | null): string {
+  return [
+    `活动插件：${version ?? "unknown"}（${path ?? "unknown"}）`,
+    `全局入口：${entry.path}（${entry.state}，drift=${entry.drift ?? "unknown"}）`,
+    `入口目标：${entry.targetPath ?? "unknown"}（${entry.targetVersion ?? "unknown"}）`,
+    ...(entry.repairable ? ["预览迁移：zc platform plugin codex --repair-entry --plan"] : []),
+  ].join("\n");
 }
 
 function buildCodexPluginCompanionPayload(args: {
@@ -2225,6 +2274,7 @@ function buildCodexPluginCompanionPayload(args: {
     action: "codex-plugin-companion",
     target: "codex",
     operation: args.pluginResult.operation,
+    ...(args.pluginResult.globalEntry ? { globalEntry: args.pluginResult.globalEntry } : {}),
     overallStatus: args.overallStatus,
     roleConfiguration: describeCodexRoleConfiguration(true),
     plugin: {
@@ -2524,9 +2574,12 @@ async function runCodexPluginWithAgentsLocked(opts: PlatformPluginOpts): Promise
       const status = await inspectCodexAgents(plan, root, existingReceipt);
       const pluginHealthy = pluginResult.payload.installed === true
         && pluginResult.payload.enabled === true;
+      const entry = pluginResult.globalEntry;
+      const entryNeedsAttention = entry && (entry.state === "unknown" ||
+        ((entry.state === "legacy" || entry.state === "host-discovery") && entry.drift !== false));
       const payload = buildCodexPluginCompanionPayload({
         mode: "result",
-        overallStatus: status.kind !== "up-to-date" || !pluginHealthy ? "partial"
+        overallStatus: status.kind !== "up-to-date" || !pluginHealthy || entryNeedsAttention ? "partial"
           : pluginResult.updatePending ? "update-pending" : "complete",
         pluginResult,
         agents: {
@@ -2559,6 +2612,7 @@ async function runCodexPluginWithAgentsLocked(opts: PlatformPluginOpts): Promise
         [
           "Codex 插件与 companion agents 状态检查完成",
           `插件版本：${pluginResult.installedVersion ?? companion.pluginVersion}`,
+          ...(entry ? [formatGlobalEntry(entry, pluginResult.installedVersion, pluginResult.installedPluginPath)] : []),
           `Agents 状态：${status.kind}`,
           "显式角色配置：standalone custom-agent TOML",
           `Agents 回执：${receiptPath}`,
@@ -3954,6 +4008,27 @@ export async function runPlatformPlugin(
   try {
     if (target !== "codex") {
       throw new Error("当前仅 Codex 支持插件 marketplace 快捷安装。");
+    }
+
+    if (opts.repairEntry) {
+      assertCodexGitMarketplaceOptions(opts);
+      const observed = await runCodexMarketplaceGitMode({ status: true, json: true }, { emit: false });
+      const active = {
+        version: observed.installedVersion,
+        path: observed.installedPluginPath,
+        enabled: observed.payload.enabled === true,
+      };
+      const result = await repairCodexGlobalEntry(await codexGlobalEntryRoot(), legacyGlobalEntryPluginRoot(), active, Boolean(opts.plan));
+      const state = result.globalEntry;
+      const blocked = !result.changed && !state.repairable && !(state.state === "host-discovery" && state.drift === false);
+      emitOutput(format, {
+        operation: "repair-entry", mode: opts.plan ? "plan" : "result", activePlugin: observed.payload.activePlugin, blocked, ...result,
+      }, [formatGlobalEntry(state, active.version, active.path),
+        result.changed ? `入口已迁移，原文件位于 ${result.backupPath}` : blocked ? "缺少可安全迁移的旧入口或活动插件证据。" :
+          state.repairable ? "计划将旧入口指向当前会话发现的 namespaced skills。" : "入口已使用宿主技能发现。",
+      ].join("\n"));
+      if (blocked) process.exitCode = 1;
+      return;
     }
 
     if (
@@ -5579,6 +5654,7 @@ export function registerPlatformCommand(program: Command): void {
     .option("--status", "调用 codex plugin list --available 检查插件状态")
     .option("--uninstall", "与 --git 合用时调用 codex plugin remove；否则卸载本地 marketplace bundle")
     .option("--with-agents", "组合管理官方插件与承载显式运行时配置的全局 companion custom agents")
+    .option("--repair-entry", "迁移已识别的旧全局 AGENTS.md 插件入口，可用 --plan 预览")
     .option("--include-agents", "卸载本地 plugin bundle 时同时清理 zc-managed custom agents")
     .option("--plan", "只查看 lifecycle、生成或卸载计划，不写文件")
     .option("-j, --json", "输出 JSON")

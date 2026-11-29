@@ -30,7 +30,7 @@
 
 `tools` 的平台语义必须区分：Codex 不将其序列化成工具权限；现有 Qwen、Claude 和 Qoder CN adapter 将它显式输出为角色的 `tools` 允许列表，继续保留这一兼容行为。工具名以各宿主实际识别结果为准，允许列表也不替代 sandbox / approval。不能用它推断所有平台的有效权限，或为获得更多工具自动删除用户限制。
 
-Codex 的 Markdown agent 与 companion TOML 都来自本内容源；当前 `codex_agent` 仅保留角色沙箱元数据，角色职责与模型策略分离，模型和 effort 默认继承宿主。核对入口时应分别检查实际发现名和有效指令，不把两者视为相同配置。
+Codex 的 Markdown agent 与 companion TOML 都来自本内容源。`codex_agent` 保留角色沙箱元数据。派发时按任务、用户约束和宿主可用能力选择模型与推理强度，具体规则见[协作契约](src/content/skills/parallel-agent-dispatch/assets/references/agent-opportunity-contract.md)。
 
 发现元数据分成两类：
 
@@ -68,95 +68,26 @@ Recommendation: <action> because <specific evidence, trade-off, and rejected alt
 
 ## 内容清单
 
-### Commands
+| 目录 | 在哪里查 | 维护什么 |
+| --- | --- | --- |
+| [commands](src/content/commands/) | 任务入口，如 `start`、`context-init`、`build` | 接收用户目标、选择当前阶段及专项技能 |
+| [skills](src/content/skills/) | 方法与契约，如 `incremental-implementation`、`verification-before-completion` | 维护步骤、判断条件与验收证据；详细清单和脚本放在所属技能的 `assets/` |
+| [agents](src/content/agents/) | 可派发角色，如 `code-reviewer`、`context-steward` | 限定工作范围、所有权和返回结果 |
 
-- `api`：API — 设计和审查 API 接口，确保一致性、易用性和向后兼容性。
-- `build`：构建 — 按已有计划增量实现并验证，每个切片完成后继续已授权任务；行为变更配合 TDD。
-- `careful`：预警 — 激活 Careful 模式，AI 在执行任何危险命令前显示风险警告并要求确认。
-- `ci`：CI/CD — 搭建或优化 CI/CD 管道，配置质量门禁、自动化测试和部署策略。
-- `commit`：提交 — 引导规范化 Git 提交，确保原子提交、描述性消息和提交前检查。
-- `context-init`：上下文初始化 — 初始化 Codex 项目上下文索引，生成渐进式披露的 `.codex/context` 资料。
-- `ctx-health`：上下文 — 管理和刷新对话上下文，防止长会话质量下降，执行上下文健康检查并输出压缩摘要。
-- `debug`：调试 — 使用系统化方法诊断和修复 Bug，遵循 Prove-It 模式：先复现，再定位，最后修复。
-- `doc`：文档 — 生成项目文档或架构决策记录（ADR），确保知识可传递。
-- `freeze`：锁定 — 锁定指定目录或文件，禁止 AI 编辑，保护关键文件不被意外修改。
-- `guard`：防护 — 同时激活 Careful + Freeze 的组合防护，适用于操作生产环境，提供最高级别的安全保护。
-- `idea`：想法 — 将模糊的想法或需求细化为具体、可执行的技术方案，通过结构化提问帮你理清思路。
-- `learn`：学习 — 手动触发当前会话的模式提取与学习，分析观察数据，提取可复用的 instincts 并持久化。
-- `migrate`：迁移 — 规划和执行代码迁移或 API 废弃，确保平滑过渡，不破坏现有功能。
-- `onboard`：上手 — 系统化地理解陌生代码库，通过目录扫描、入口定位、依赖分析和模式识别快速建立全局认知。
-- `perf`：性能 — 分析代码性能瓶颈并提供优化方案，从测量开始，用数据驱动优化决策。
-- `plan-review`：方案评审 — 从产品、工程、设计、DevEx 多个角度评审 Spec/Plan，发现单一视角容易遗漏的问题。
-- `product-analysis`：产品分析 — 将模糊需求收敛为可落地的执行方案，先明确价值、范围、验收标准，再决定是否进入完整交付。
-- `qa`：浏览器质检 — 执行真实浏览器自动化 QA 测试，覆盖用户流程、交互、可访问性。
-- `quality-review`：审查 — 对代码变更进行五维度系统化审查，输出结构化中文审查报告。
-- `retro`：复盘 — 触发 Sprint 回顾，统计产出数据、总结决策效果、识别瓶颈、输出改进清单。
-- `sdd-tdd`：工作流 — 启动完整的 SDD+TDD 开发流程，从需求分析到规格编写、任务拆解、TDD 增量构建和代码审查，全流程门控推进。
-- `secure`：安全 — 对代码进行安全审计和加固，识别漏洞并提供修复方案。
-- `ship`：发布 — 发布上线前的系统化检查清单，确保代码已准备好部署到生产环境。
-- `simplify`：简化 — 分析代码并进行简化重构，降低复杂度，提升可读性和可维护性。
-- `spec`：规格 — 先澄清需求与假设，再为给定的功能或场景编写结构化技术规格说明。
-- `start`：开始 — 统一任务开始入口，先评估任务，再在 6 条固定 workflow 中选择合适的路线和默认入口。
-- `task-plan`：计划 — 将需求或 Spec 拆解为可执行的原子任务列表，并标注依赖、上下文和验证步骤。
-- `ui`：界面 — 前端 UI 开发辅助，涵盖组件设计、样式实现、响应式布局和可访问性。
-- `verify`：验证 — 在声明工作完成之前运行验证命令确认实际状态，遵循“证据先于断言”铁律。
+从仓库根执行 `node apps/cli/dist/cli/index.js toolkit show command:build` 查看当前描述与治理关系。查同主题资产用 `toolkit search <关键词>`，查入口与衔接用 `toolkit recommend <id>`。
 
-### Skills
+### 容易混淆的入口
 
-- `api-and-interface-design`：API 与接口设计 — 指导稳定的 API 与接口设计，适用于模块边界、公共接口和前后端契约。
-- `brainstorming-and-design`：方案探索 — 在创造性工作前先探索用户意图、需求和设计方向，再进入实现。
-- `branch-finish-and-cleanup`：分支收尾与清理 — 在任务结束后统一处理 merge、PR、保留、丢弃和 worktree 清理。
-- `browser-qa-testing`：浏览器质检 — 对运行中的应用执行真实浏览器 QA 测试，覆盖流程、视觉、可访问性和控制台网络监控。
-- `ci-cd-and-automation`：CI/CD 自动化 — 用于构建或修改 CI/CD 管道、质量门禁和自动化部署流程。
-- `code-review-and-quality`：代码审查与质量 — 在合并前做多维度代码审查，检查正确性、可读性、架构、安全和性能。
-- `code-simplification`：代码简化 — 在不改变行为的前提下进行简化重构，降低不必要复杂度。
-- `codebase-onboarding`：代码库导览 — 进入陌生代码库时快速建立全局认知并沉淀后续可复用的项目上下文。
-- `context-budget-audit`：上下文审计 — 审计 agent、skills、rules 和说明文档对上下文窗口的占用，识别膨胀和冗余。
-- `context-engineering`：上下文工程 — 优化会话上下文配置，适用于新会话、任务切换和输出质量下降时。
-- `continuous-learning`：持续学习 — 基于 Hook 观察会话行为，提炼 instincts 并逐步演化为可复用的 skills 或 commands。
-- `debugging-and-error-recovery`：调试与恢复 — 用系统化方法定位并修复根因，避免凭直觉试错。
-- `deprecation-and-migration`：迁移与废弃 — 管理旧系统、旧 API 或旧功能的迁移与下线。
-- `developer-experience-audit`：开发者体验审计 — 从 onboarding、安装链和首次成功路径出发，对真实 DevEx 做实测审计。
-- `documentation-and-adrs`：文档与 ADR — 记录关键决策和长期文档，沉淀未来工程师和代理需要的上下文。
-- `engineering-principles`：工程原则 — 在规格、实现、审查和验证前先校准工程行为原则。
-- `frontend-ui-engineering`：前端界面工程 — 构建具备真实产品质感的前端界面、组件和布局。
-- `visual-refinement`：视觉重塑 — 实验性 Unslop 适配，覆盖新页设计与已有页重塑，按产品方向 → 页面蓝图 → 执行计划 → 实现 → 九轮复核与渲染验收推进，附带可选参考截图和展示视频脚本。
-- `git-workflow-and-versioning`：Git 工作流 — 规范提交、分支、冲突解决和多并行流组织方式。
-- `idea-refine`：想法细化 — 通过结构化发散和收敛过程，在进入规格阶段前先把核心想法打磨清楚。
-- `incremental-implementation`：增量实现 — 以薄切片循环持续交付变更，保持系统始终可运行、可验证。
-- `multi-perspective-review`：多视角评审 — 在实现前从产品、工程、设计和开发者体验四个视角审视 Spec 或 Plan。
-- `parallel-agent-dispatch`：并行调度 — 在多个独立任务可并行时，通过上下文隔离和结果汇总实现 fan-out/fan-in。
-- `observability-and-instrumentation`：可观测性与埋点 — 从值班问题出发设计结构化日志、RED/USE 指标、跨服务追踪和症状告警。
-- `performance-optimization`：性能优化 — 在 profiling 或性能指标提示存在瓶颈时，用数据驱动方式优化性能。
-- `planning-and-task-breakdown`：任务拆解 — 将规格或清晰需求拆成有依赖、有验证步骤的实现任务。
-- `release-documentation-sync`：发布后文档同步 — 在发布后核对 README、升级说明和行为变更记录，避免文档 drift。
-- `review-response-and-resolution`：审查响应与问题收敛 — 收到 review 反馈后分类问题、安排修复顺序并补充验证，直到问题收敛。
-- `safety-guardrails`：安全护栏 — 在 AI 执行潜在破坏性操作时施加 Careful、Freeze、Guard 三种安全模式。
-- `sdd-tdd-workflow`：SDD+TDD 工作流 — 编排从 Brainstorm 到 Commit 的完整开发生命周期，并带门控推进。
-- `security-and-hardening`：安全加固 — 处理用户输入、认证、数据存储和外部集成时的安全风险与加固策略。
-- `shipping-and-launch`：发布上线 — 为部署前检查、监控、灰度发布和回滚方案做准备。
-- `skill-authoring-and-evaluation`：Skill 创作与评测 — 创建、改写或评估 Agent Skill，并用触发契约、基线对照和代表性场景验证行为改善。
-- `source-driven-development`：官方文档实现 — 要求实现决策以官方文档为依据，避免凭记忆编码。
-- `spec-driven-development`：规格驱动开发 — 在实现前先把需求收敛成结构化规格和验收标准。
-- `sprint-retrospective`：迭代回顾 — 在开发周期结束后做结构化回顾，输出可执行改进项。
-- `subagent-driven-development`：子代理驱动开发 — 在任务彼此独立时为每个任务派发全新子代理，并配套两阶段审查。
-- `team-orchestration`：团队编排 — 使用 zc CLI 结合 tmux 和 git worktree 组织多个 AI CLI 并行协作。
-- `test-driven-development`：测试驱动开发 — 先写失败测试，再让测试变绿，并在过程中持续重构。
-- `ui-ux-review`：界面与体验审查 — 基于设计契约、运行路径和渲染证据，只读审查现有界面的 UI、UX 与无障碍质量。
-- `using-agent-skills`：技能发现 — 在会话开始或不确定该用哪个 skill 时，负责发现、选择并调用合适技能。
-- `verification-before-completion`：完成前验证 — 在声明完成、修复成立或结果通过前，先运行验证命令并读取输出。
+| 用户要做的事 | 使用入口 | 需要进一步处理时 |
+| --- | --- | --- |
+| 不知道任务该怎么开始 | `start` 判断工作流 | 已知所需技能但不清楚宿主名称或路径时用 `using-agent-skills` |
+| 探索点子、界定需求或写规格 | `idea` 探索候选方向，`product-analysis` 收敛范围和验收 | 有真实设计取舍用 `brainstorming-and-design`，方向已定且要正式规格用 `spec` |
+| 熟悉项目、初始化或恢复上下文 | `onboard` 定位代码与验证入口，`context-init` 维护项目索引，`ctx-health` 整理当前会话 | 定量审计组件体量用 `context-budget-audit` |
+| 评审方案、审查代码或验证结果 | `plan-review` 审规格或计划，`quality-review` 审变更，`verify` 核对完成证据 | 实现已有审查反馈用 `review-response-and-resolution` |
+| 保护一次操作或特定路径 | `careful` 检查操作风险，`freeze` 限定写入路径，`guard` 同时使用两项约束 | 共同规则由 `safety-guardrails` 维护 |
+| 组织提交或处置分支 | `commit` 处理暂存范围与消息 | 合入、留存、清理的判定由 `branch-finish-and-cleanup` 维护 |
 
-### Agents
-
-- `lightweight-researcher`：轻量只读研究员 — 对指定范围做代码定位、文档事实核查和清单整理，不承担实现或专项审计。
-- `architect`：架构师 — 负责系统设计决策、技术选型评估、模块边界划分和架构权衡分析。
-- `backend-specialist`：后端工程师 — 专注服务端实现模式、中间件设计、数据访问层、错误处理和缓存策略。
-- `code-reviewer`：代码审查 — 在风险或独立审查收益明确时执行七维度审查，并给出重构建议与 DX 评估；不因每次代码完成自动派发。
-- `frontend-specialist`：前端工程师 — 负责生产级界面实现，或基于设计契约和渲染证据执行只读 UI/UX 审查。
-- `performance-engineer`：性能工程师 — 专注性能剖析、瓶颈定位、优化方案设计和 benchmark 验证。
-- `product-owner`：产品负责人 — 负责需求洞察、功能优先级、需求拆解和验收标准定义。
-- `security-auditor`：安全审计 — 专注漏洞检测、威胁建模和安全编码实践。
-- `test-engineer`：测试工程师 — 负责测试策略设计、测试编写和覆盖率分析。
+同一主题可以有任务入口、专项技能和执行角色。入口链接到负责该规则的资产，平台调用语法由适配器给出；独立分发所需的许可证随各自附件保留。
 
 ## 命名模型
 

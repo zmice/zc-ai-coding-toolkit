@@ -20,9 +20,12 @@ const fixture = run => {
 const records = root => ['start', 'build', 'qa'].map(name => ({ name: `zc-toolkit:${name}`, path: join(root, 'skills', name, 'SKILL.md'), enabled: true }));
 
 test('entire installed list passes and count follows files', () => fixture((home, root) => {
-  const result = auditInstalledDiscovery(installedSkillPaths(home), records(root), ['start', 'qa']);
+  const installed = installedSkillPaths(home);
+  const result = auditInstalledDiscovery(installed, records(root), ['start', 'qa']);
   assert.equal(result.status, 'pass', JSON.stringify(result));
   assert.equal(result.expectedCount, 3);
+  assert.deepEqual(result.matchedSkills.map(skill => skill.hostName), records(root).map(skill => skill.name));
+  for (const skill of result.matchedSkills) assert.equal(skill.path, installed.paths.get(skill.name));
 }));
 
 test('omission, duplicate, wrong in-plugin path and disabled entries fail', () => fixture((home, root) => {

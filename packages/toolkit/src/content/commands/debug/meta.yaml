@@ -1,7 +1,7 @@
 kind: command
 name: debug
 title: 调试
-description: 使用系统化方法诊断和修复 Bug，遵循 Prove-It 模式：先复现，再定位，最后修复。
+description: 修复可复现故障、失败测试或异常输出时，先复现再定位和回归。仅请求审查变更时转入审查入口。
 tier: recommended
 audience: default
 stability: stable
